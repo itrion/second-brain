@@ -129,4 +129,4 @@ When proposing a system change, produce:
 - if the workflow is recurring and narrow, create a skill
 - if the workflow needs a stable persona or point of view, create an agent
 - if the change only affects routing or policy, update `AGENTS.md`
-- if the change impacts the north-star vision, update the blueprint too
+- if the change impacts the north-star vision, update `AGENTS.md` (Purpose, Evolution Contract) too

@@ -142,7 +142,6 @@ When `system-auditor` creates or substantially changes the system, it should upd
 - `AGENTS.md`
 - its own spec
 - the evolution skill
-- the workspace blueprint
 
 ## Current Strategic Priorities
 
