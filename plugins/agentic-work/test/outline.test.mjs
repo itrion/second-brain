@@ -144,3 +144,12 @@ test("NEEDS YOU: grouped by mission in outline order, loose sessions last, cappe
   assert.equal(r.refs.filter((x) => x && x.queue && !x.group).length, 6);
   assert.match(o.render(s, { now, pending: 3 }).text.split("\n")[0], /↻ 3 new · g to show/);
 });
+
+test("titles show without the mission's own issue key", () => {
+  const { showTitle } = o;
+  assert.equal(showTitle({ title: "PAY-1 – Link attachments", jira: ["PAY-1"] }), "Link attachments");
+  assert.equal(showTitle({ title: "[ABC-12] Fix x", jira: ["ABC-12"] }), "Fix x");
+  assert.equal(showTitle({ title: "Fix ABC-12 later", jira: ["ABC-12"] }), "Fix ABC-12 later");
+  assert.equal(showTitle({ title: "PAY-1", jira: ["PAY-1"] }), "PAY-1");
+  assert.equal(showTitle({ title: "PAY-2 other", jira: ["PAY-1"] }), "PAY-2 other");
+});

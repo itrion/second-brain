@@ -22,7 +22,8 @@ const HELP = `aw — update Johan's work items (missions and inbox)
   aw check <mission> <text…> [--undo]   tick (or untick) the subtask containing <text>
   aw note <mission> <name.md> [file]    write a note in the mission folder (content from file or stdin)
   aw capture <text…>                    capture a small item in the inbox
-  aw new <title…>                       create a mission (only when Johan asks for one); links your session
+  aw new <title…> [--jira KEY]          create a mission (only when Johan asks for one); links your session.
+                                        The issue key goes in --jira, not in the title
 
 Options: --json (raw output)  --root <dir>  --provider <p> --session <id> (default: from the environment)
 Root comes from --root, $AGENTIC_WORK_ROOT, or ~/.config/agentic-work/root.`;
@@ -34,7 +35,7 @@ const pos = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "--json" || a === "--all" || a === "--undo" || a === "-h" || a === "--help") flags[a.replace(/^-+/, "")] = true;
-  else if (["--root", "--provider", "--session", "-p", "--subtask", "--url"].includes(a)) flags[a.replace(/^-+/, "")] = argv[++i];
+  else if (["--root", "--provider", "--session", "-p", "--subtask", "--url", "--jira"].includes(a)) flags[a.replace(/^-+/, "")] = argv[++i];
   else pos.push(a);
 }
 const die = (msg, code = 2) => { process.stderr.write(`aw: ${msg}\n`); process.exit(code); };
@@ -108,7 +109,7 @@ const COMMANDS = {
   },
   new: async () => {
     need(1, "new <title…>");
-    const r = await tools.work_create_mission({ title: text(0), ...me });
+    const r = await tools.work_create_mission({ title: text(0), ...(flags.jira ? { jira: flags.jira } : {}), ...me });
     if (me.session_id && me.provider) await tools.work_link_session({ mission: r.id, ...me });
     return flags.json ? r : r.id;
   },

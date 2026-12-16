@@ -18,7 +18,7 @@ function cards(snap) {
   const sessions = new Map(snap.sessions.map((s) => [s.id, s]));
   return [
     ...snap.missions.map((m) => ({
-      ref: { kind: "mission", id: m.id }, title: m.title, state: m.state, rank: m.order ?? 1e9, jira: m.jira,
+      ref: { kind: "mission", id: m.id }, title: require("./outline").showTitle(m), state: m.state, rank: m.order ?? 1e9, jira: m.jira,
       unread: m.unread,
       subtasks: m.subtasks, attention: m.attention,
       sessions: m.sessions.map((s) => ({ provider: s.provider, status: s.status, title: sessions.get(s.id)?.title || s.title })),

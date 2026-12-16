@@ -482,6 +482,11 @@
           "type": "string",
           "default": "",
           "description": "Base URL for Jira keys written without a link, e.g. https://your-jira/browse/ (the key is appended)."
+        },
+        "agenticWork.iconFont": {
+          "type": "boolean",
+          "default": false,
+          "description": "Experimental: show link icons (PR, Jira, message…) in the outline using VS Code's icon font."
         }
       }
     },

@@ -205,6 +205,13 @@ const blockedType = vscode.window.createTextEditorDecorationType({ color: new vs
 const dimType = vscode.window.createTextEditorDecorationType({ color: new vscode.ThemeColor("disabledForeground") });
 // Links: "↗ N" marker at the end of a line; the hover card and Ctrl+C o list them with real icons.
 const linkMarkType = vscode.window.createTextEditorDecorationType({ color: new vscode.ThemeColor("textLink.foreground"), textDecoration: "underline dotted" });
+// Experiment (agenticWork.iconFont): draw link icons inside the text buffer with VS Code's own
+// icon font. The editor can't put codicons in text, but a decoration's CSS can switch font-family
+// to "codicon", which the workbench already loads. Unofficial: a VS Code update could break it.
+const ICON_CHAR = { pr: "\uEA64", jira: "\uEB0C", issue: "\uEB0C", teams: "\uEAC7", note: "\uEB26", web: "\uEB01" };
+const iconFontType = vscode.window.createTextEditorDecorationType({
+  after: { color: new vscode.ThemeColor("textLink.foreground"), textDecoration: "none; font-family: codicon; font-size: 14px; vertical-align: middle; letter-spacing: 0.4ch" },
+});
 const LINK_ICON = { pr: "git-pull-request", issue: "issue-opened", jira: "issues", teams: "comment-discussion", note: "note", web: "globe" };
 function resolveLink(l, missionId) {
   const short = (repo) => (repo || "").split("/").pop();
@@ -241,11 +248,15 @@ function decorateOutline() {
   for (const ed of vscode.window.visibleTextEditors) {
     if (ed.document.uri.toString() !== OUTLINE_URI.toString()) continue;
     const ranges = Object.fromEntries(Object.keys(wordTypes).map((k) => [k, []]));
-    const needs = [], dims = [], marks = [], dots = [], blocked = [];
+    const needs = [], dims = [], marks = [], dots = [], blocked = [], icons = [];
     outlineRefs.forEach((r, line) => {
       if (!r || line >= ed.document.lineCount) return;
       const text = ed.document.lineAt(line).text;
-      if (r.linkCol !== undefined) marks.push(new vscode.Range(line, r.linkCol, line, text.length));
+      if (r.linkCol !== undefined) {
+        marks.push(new vscode.Range(line, r.linkCol, line, text.length));
+        const kinds = [...new Set((r.links || []).map((l) => (l.kind === "web" && /teams\.microsoft/.test(l.url || "") ? "teams" : l.kind)))];
+        icons.push({ range: new vscode.Range(line, text.length, line, text.length), renderOptions: { after: { contentText: " " + kinds.map((k) => ICON_CHAR[k] || ICON_CHAR.web).join("") } } });
+      }
       if (r.dim) dims.push(new vscode.Range(line, 0, line, text.length));
       if (r.blocked) { blocked.push(new vscode.Range(line, 0, line, text.length)); return; }
       if (r.kind === "attn-group") {
@@ -271,6 +282,7 @@ function decorateOutline() {
     ed.setDecorations(needType, needs);
     ed.setDecorations(dimType, dims);
     ed.setDecorations(linkMarkType, marks);
+    ed.setDecorations(iconFontType, vscode.workspace.getConfiguration("agenticWork").get("iconFont") ? icons : []);
     ed.setDecorations(unreadType, dots);
     ed.setDecorations(blockedType, blocked);
   }
@@ -298,6 +310,7 @@ function trackCursor(context) {
     lastRef = outlineRefs[e.selections[0].active.line] || lastRef;
   }));
   context.subscriptions.push(vscode.window.onDidChangeVisibleTextEditors(() => decorateOutline()));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("agenticWork.iconFont")) decorateOutline(); }));
   changeEmitter.event(() => setTimeout(() => {
     decorateOutline();
     const ed = vscode.window.visibleTextEditors.find((x) => x.document.uri.toString() === OUTLINE_URI.toString());

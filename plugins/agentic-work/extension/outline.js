@@ -70,6 +70,16 @@ function itemMatches(it, f) {
   }
 }
 // Session lists follow "needs you" and text filters; mission-only filters (state, tag) hide them.
+// The issue key lives in the jira field (shown in its own column and as a link), so a title that
+// starts with the same key shows without it: "PAY-1 – Fix x" reads "Fix x". Display only.
+const showTitle = (it) => {
+  let t = String(it?.title || "");
+  for (const key of it?.jira || []) {
+    const cut = t.replace(new RegExp(`^\\s*\\[?${key}\\]?[\\s\\-–—:|]*`), "");
+    if (cut && cut !== t) { t = cut; break; }
+  }
+  return t || String(it?.title || "");
+};
 const sessionMatches = (s, f) => !f || (f.kind === "needs" ? ATTN.includes(s.status) : f.kind === "text" ? String(s.title || "").toLowerCase().includes(String(f.value).toLowerCase()) : false);
 
 // ---------------------------------------------------------------- render
@@ -107,7 +117,7 @@ function render(snap, {
     const closed = CLOSED.includes(it.state);
     const label = section === "closed" ? `${pad(it.state, 5)} ` : "";
     if (it.kind === "inbox") {
-      push(...withLinks(`${ind}- ${label}${pad(it.title, 62 - label.length)} ${(it.jira || []).join(",")}`, { kind: "inbox", key: it.key, head: true, dim: closed, section }, (it.jira || []).map((key) => ({ kind: "jira", key }))));
+      push(...withLinks(`${ind}- ${label}${pad(showTitle(it), 62 - label.length)} ${(it.jira || []).join(",")}`, { kind: "inbox", key: it.key, head: true, dim: closed, section }, (it.jira || []).map((key) => ({ kind: "jira", key }))));
       return;
     }
     const subs = it.subtasks.total ? `${it.subtasks.done}/${it.subtasks.total}` : "";
@@ -123,7 +133,7 @@ function render(snap, {
     const opened = hasChildren && isOpen(it.id);
     const ref = { kind: "mission", id: it.id };
     const marks = [need, dot].filter(Boolean).join("  ");
-    push(...withLinks(`${ind}${!hasChildren ? " " : opened ? "▾" : "▸"} ${label}${pad(it.title, 58 - label.length)} ${pad((it.jira || []).join(","), 12)} ${pad(subs, 6)}${marks}`, { ...ref, head: true, dim: closed, section }, it.links));
+    push(...withLinks(`${ind}${!hasChildren ? " " : opened ? "▾" : "▸"} ${label}${pad(showTitle(it), 58 - label.length)} ${pad((it.jira || []).join(","), 12)} ${pad(subs, 6)}${marks}`, { ...ref, head: true, dim: closed, section }, it.links));
     // Why it is blocked, always visible (the reason given when it moved to BLOCKED).
     if (it.state === "BLOCKED" && it.blockedBy) push(`${ind}    blocked by: ${it.blockedBy.text}   · ${it.blockedBy.actor} · ${it.blockedBy.at}`, { ...ref, blocked: true });
     if (!opened) return;
@@ -175,7 +185,7 @@ function render(snap, {
     .forEach((m, i) => pos.set(m.id, i));
   groups.sort((a, b) => (a.mid ? pos.get(a.mid) ?? 1e6 : 1e9) - (b.mid ? pos.get(b.mid) ?? 1e6 : 1e9));
   const single = (s, indent, withMission) => {
-    const where = withMission ? (s.missions?.length ? `→ ${missionsById.get(s.missions[0])?.title || s.missions[0]}` : s.suggested?.length ? `? ${missionsById.get(s.suggested[0])?.title || s.suggested[0]}` : "") : "";
+    const where = withMission ? (s.missions?.length ? `→ ${showTitle(missionsById.get(s.missions[0])) || s.missions[0]}` : s.suggested?.length ? `? ${showTitle(missionsById.get(s.suggested[0])) || s.suggested[0]}` : "") : "";
     return `${indent}${pad(word(s.status), 8)} ${pad(s.title, 44)} ${withMission ? pad(where, 34) + " " : ""}${s.provider} · ${ago(s.since, now)}`;
   };
   const shown = showAllAttention ? groups : groups.slice(0, ATTN_CAP);
@@ -187,7 +197,7 @@ function render(snap, {
     }
     const open = attnOpen.get(g.mid) || false;
     const counts = ATTN.map((st) => [st, g.sessions.filter((x) => x.status === st).length]).filter(([, n]) => n).map(([st, n]) => `${n} ${word(st)}`).join(" · ");
-    push(`  ${open ? "▾" : "▸"} ${pad(g.mission?.title || g.mid, 44)} ${counts}`, { kind: "attn-group", id: g.mid, head: true, sessions: g.sessions.map((x) => ({ provider: x.provider, id: x.id })) });
+    push(`  ${open ? "▾" : "▸"} ${pad(g.mission ? showTitle(g.mission) : g.mid, 44)} ${counts}`, { kind: "attn-group", id: g.mid, head: true, sessions: g.sessions.map((x) => ({ provider: x.provider, id: x.id })) });
     if (open) g.sessions.forEach((s) => push(single(s, "      ", false), { kind: "session", id: s.id, provider: s.provider, queue: true, group: g.mid }));
   }
   if (groups.length > ATTN_CAP) push(`  ${showAllAttention ? "▾ show fewer" : `▸ ${groups.length - ATTN_CAP} more`}`, { kind: "toggle", which: "attn" });
@@ -211,7 +221,7 @@ function render(snap, {
   const others = unlinked.filter((s) => !suggestions.includes(s));
   const archived = snap.sessions.filter((s) => s.archived && !s.missions?.length && (filter?.kind !== "text" || sessionMatches(s, filter))).sort(sOrder);
   const loose = (s, label, ref) => {
-    const hint = s.suggested?.length ? `? ${missionsById.get(s.suggested[0])?.title || s.suggested[0]}` : "";
+    const hint = s.suggested?.length ? `? ${showTitle(missionsById.get(s.suggested[0])) || s.suggested[0]}` : "";
     push(`  ${pad(label || word(s.status), 8)} ${pad(s.title, 44)} ${pad(hint, 36)} ${s.provider} · ${ago(s.lastActivity, now)}`, { kind: "session", id: s.id, provider: s.provider, archived: !!s.archived, ...ref });
   };
   if (suggestions.length) {
@@ -308,4 +318,4 @@ Session status: approve · answer (need you, coloured) · ● unread · running 
 Agents link a session to a subtask with \`aw link <mission> --subtask "<text>"\`.
 `;
 
-module.exports = { render, sameRef, parentIndex, nextHeading, isHeading, subKey, HELP, SECTION_ORDER, STATUS_LABEL, STATUS_WORD, ATTN, filterLabel };
+module.exports = { render, showTitle, sameRef, parentIndex, nextHeading, isHeading, subKey, HELP, SECTION_ORDER, STATUS_LABEL, STATUS_WORD, ATTN, filterLabel };
