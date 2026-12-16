@@ -26,6 +26,7 @@ Typical prompts:
 
 - `work/` — `inbox.md` and `missions/*/mission.md` (state, priority, subtasks, dated progress lines, linked agent sessions); `aw list` gives the active view
 - `work/.changes.jsonl` — every change with timestamp and author (Johan or an agent session); use it to see what moved in a time window
+  - `archiveSession` entries count as completed tasks: an agent session Johan archived (in the outline or natively in Codex or Claude desktop, marked `native: true`) is finished work. Use their `title` and `missions` to report what got done, grouped by mission; ignore an archive that was later undone with `unarchiveSession`.
 - this week's `meetings/`
 - distilled artifacts under `signals/copilot/weekly/` when available
 - raw GitHub Copilot / VS Code chat sessions touched in the last 7 days only when distilled artifacts do not exist yet

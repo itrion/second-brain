@@ -30,6 +30,7 @@ const sessions = new SessionIndex({ home: HOME });
 sessions.scan();
 const store = new WorkStore({ root: ROOT, stateDir: dir, sessions });
 store.watch();
+store.recordNativeArchives();
 // Missions are ordered by hand; give any mission without an `order` one (first run keeps the old order).
 store.seedOrder("service").catch((e) => console.error("seedOrder", e.message));
 const conns = new Set();
@@ -51,6 +52,7 @@ store.on("changed", () => broadcast());
 setInterval(() => {
   try {
     if (!sessions.scan()) return;
+    store.recordNativeArchives();
     broadcast();
     // A fresh permission request becomes "approve" only after the grace period; re-check then.
     setTimeout(() => broadcast(), APPROVAL_GRACE_MS + 200).unref();

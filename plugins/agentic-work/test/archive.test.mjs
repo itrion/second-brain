@@ -81,3 +81,34 @@ test("store: archive hides a session from attention and suggestions; Codex is ar
   const c = await store.archiveSession("claude", "abc", "human", { providerArchive: fake });
   assert.equal(c.inProvider, "unsupported");
 });
+
+test("store: sessions archived in their own app are logged as finished work, with their missions", async () => {
+  const { h, w } = home();
+  const old = "01a27000-0000-7000-8000-00000000000a";
+  const id = "01a27eb6-7374-78e2-9658-e9285d33ec08";
+  const row = (i) => jl([
+    { timestamp: T(0), type: "session_meta", payload: { id: i, cwd: "/Users/j/code/web-app", source: "vscode" } },
+    { timestamp: T(0), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: `Work ${i.slice(-1)}` }] } },
+  ]);
+  w(`.codex/archived_sessions/rollout-2026-12-11T09-00-00-${old}.jsonl`, row(old)); // archived before the first run
+  const live = w(`.codex/sessions/2026/12/11/rollout-2026-12-11T10-00-00-${id}.jsonl`, row(id));
+  const sessions = new SessionIndex({ home: h });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "aw-aroot-"));
+  const store = new WorkStore({ root, stateDir: path.join(h, "state"), sessions });
+  const { id: mid } = await store.createMission({ title: "Thing" });
+  await store.update({ kind: "mission", id: mid }, { type: "linkSession", session: { provider: "codex", id } }, "human");
+  sessions.scan(); store.recordNativeArchives();
+  const logs = () => fs.readFileSync(path.join(root, ".changes.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => /archiveSession/.test(r.kind));
+  assert.equal(logs().length, 0, "first run records existing archives without logging");
+
+  fs.renameSync(live, path.join(h, ".codex/archived_sessions", path.basename(live)));
+  sessions.scan(); store.recordNativeArchives();
+  assert.deepEqual(logs().map((r) => [r.kind, r.target, r.native, r.missions]), [["archiveSession", `codex:${id}`, true, [store.missions[0].dir]]]);
+  assert.equal(store.snapshot().sessions.find((s) => s.id === id).archived, true, "natively archived = archived in the outline");
+  sessions.scan(); store.recordNativeArchives();
+  assert.equal(logs().length, 1, "logged once");
+
+  fs.renameSync(path.join(h, ".codex/archived_sessions", path.basename(live)), live);
+  sessions.scan(); store.recordNativeArchives();
+  assert.deepEqual(logs().map((r) => r.kind), ["archiveSession", "unarchiveSession"]);
+});

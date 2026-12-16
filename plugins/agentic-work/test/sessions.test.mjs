@@ -130,3 +130,36 @@ test("codex: a permission request approved automatically is not attention; one l
   // Quiet since the request, past the grace period: it is waiting on Johan.
   assert.equal(deriveStatus(base, { now: t0 + 20000 }), "needs-approval");
 });
+
+test("sessions archived in their own app are flagged: Codex archived_sessions folder, Claude desktop isArchived", () => {
+  const { home, w } = fakeHome();
+  const id = "01a27eb6-7374-78e2-9658-e9285d33ec08";
+  const name = `rollout-2026-12-11T09-23-28-${id}.jsonl`;
+  const rows = jl([
+    { timestamp: T(0), type: "session_meta", payload: { id, cwd: "/w/x", source: "vscode" } },
+    { timestamp: T(1), type: "event_msg", payload: { type: "task_complete", last_agent_message: "Done." } },
+  ]);
+  const live = w(`.codex/sessions/2026/12/11/${name}`, rows);
+  const cid = "b8fc7575-076f-4182-ba58-19ebaec395e3";
+  w(`.claude/projects/-w-x/${cid}.jsonl`, jl([{ type: "user", timestamp: T(0), sessionId: cid, cwd: "/w/x", message: { role: "user", content: "Clean up" } }]));
+  const meta = w(`Library/Application Support/Claude/claude-code-sessions/a/b/local_1.json`, JSON.stringify({ cliSessionId: cid, isArchived: false }));
+  const idx = new SessionIndex({ home });
+  idx.scan(NOW);
+  assert.equal(!!idx.get("codex", id).nativeArchived, false);
+  assert.equal(!!idx.get("claude", cid).nativeArchived, false);
+
+  // Archive natively: Codex moves the rollout, Claude desktop flips the flag.
+  fs.mkdirSync(path.join(home, ".codex/archived_sessions"), { recursive: true });
+  fs.renameSync(live, path.join(home, ".codex/archived_sessions", name));
+  fs.writeFileSync(meta, JSON.stringify({ cliSessionId: cid, isArchived: true }));
+  assert.equal(idx.scan(NOW), true);
+  assert.equal(idx.get("codex", id).nativeArchived, true);
+  assert.equal(idx.get("claude", cid).nativeArchived, true);
+
+  // Unarchive natively: back to normal.
+  fs.renameSync(path.join(home, ".codex/archived_sessions", name), live);
+  fs.writeFileSync(meta, JSON.stringify({ cliSessionId: cid, isArchived: false }));
+  idx.scan(NOW);
+  assert.equal(idx.get("codex", id).nativeArchived, false);
+  assert.equal(idx.get("claude", cid).nativeArchived, false);
+});

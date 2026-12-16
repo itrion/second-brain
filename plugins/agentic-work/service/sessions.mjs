@@ -186,6 +186,38 @@ export class SessionIndex {
     return this.sessions.get(k);
   }
 
+  /** Sessions archived in their own app. No provider has an archive hook, so read the stores:
+   *  Codex moves an archived rollout to ~/.codex/archived_sessions/ (and back on unarchive);
+   *  Claude desktop keeps `isArchived` per session in its claude-code-sessions metadata. */
+  readNativeArchive() {
+    const ids = new Set();
+    try {
+      for (const n of fs.readdirSync(path.join(this.home, ".codex/archived_sessions"))) {
+        const id = /rollout-[\dT:-]+?-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/.exec(n)?.[1];
+        if (id) ids.add(`codex:${id}`);
+      }
+    } catch {}
+    const walk = (d, depth) => {
+      let ents = [];
+      try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+      for (const e of ents) {
+        const f = path.join(d, e.name);
+        if (e.isDirectory() && depth < 3) walk(f, depth + 1);
+        else if (/^local_.*\.json$/.test(e.name)) {
+          try { const m = JSON.parse(fs.readFileSync(f, "utf8")); if (m.isArchived && m.cliSessionId) ids.add(`claude:${m.cliSessionId}`); } catch {}
+        }
+      }
+    };
+    walk(path.join(this.home, "Library/Application Support/Claude/claude-code-sessions"), 0);
+    let changed = false;
+    for (const [k, s] of this.sessions) {
+      const a = ids.has(k);
+      if (!!s.nativeArchived !== a) { s.nativeArchived = a; changed = true; }
+    }
+    this.nativeArchivedIds = ids;
+    return changed;
+  }
+
   /** Scan all stores for new data. Returns true if anything changed. */
   scan(now = Date.now()) {
     const since = now - this.days * DAY;
@@ -256,6 +288,7 @@ export class SessionIndex {
       const line = s.provider === "codex" ? codexLine : claudeLine;
       changed = this.tail.read(s.transcript, (o) => line(s, o)) || changed;
     }
+    changed = this.readNativeArchive() || changed;
     for (const s of this.sessions.values()) classify(s);
     return changed;
   }

@@ -322,6 +322,34 @@ export class WorkStore extends EventEmitter {
     return { ok: true, linked: linked.length };
   }
 
+  /** Missions a session is linked to (folder names), for log records. */
+  missionsOf(id) { return this.missions.filter((m) => m.sessions.some((e) => e.id === id)).map((m) => m.dir); }
+
+  /** Log sessions archived (or unarchived) in their own app, so reports can count them as finished
+   *  work. The first run only records what is already archived, without logging it. */
+  recordNativeArchives() {
+    const seen = this.state.nativeArchived;
+    const first = !seen;
+    const next = {};
+    let changed = first;
+    for (const [key, s] of this.sessions.sessions || []) {
+      if (!s.nativeArchived) continue;
+      next[key] = seen?.[key] || Date.now();
+      if (!first && !seen[key]) {
+        this.log({ actor: `${s.provider} app`, kind: "archiveSession", target: key, title: s.title || null, missions: this.missionsOf(s.id), native: true });
+        changed = true;
+      }
+    }
+    for (const key of Object.keys(seen || {})) if (!next[key]) {
+      const s = this.sessions.sessions?.get(key);
+      if (s && !s.nativeArchived) {
+        this.log({ actor: `${s.provider} app`, kind: "unarchiveSession", target: key, title: s.title || null, missions: this.missionsOf(s.id), native: true });
+        changed = true;
+      } else next[key] = seen[key]; // no longer in the index window: keep the record
+    }
+    if (changed || Object.keys(next).length !== Object.keys(seen || {}).length) { this.state.nativeArchived = next; this.saveState(); }
+  }
+
   // Archive hides a session from the outline (it never returns to NEEDS YOU or suggestions until
   // unarchived). Codex threads are also archived in Codex itself; Claude and Copilot have no API.
   async archiveSession(provider, id, actor = "human", { archive = true, providerArchive = codexThreadArchive } = {}) {
@@ -338,7 +366,7 @@ export class WorkStore extends EventEmitter {
       const r = await providerArchive(id, { archive });
       inProvider = r.ok ? "done" : `failed: ${r.error}`;
     }
-    this.log({ actor, kind: archive ? "archiveSession" : "unarchiveSession", target: key, inProvider });
+    this.log({ actor, kind: archive ? "archiveSession" : "unarchiveSession", target: key, title: s?.title || this.state.archived[key]?.title || null, missions: this.missionsOf(id), inProvider });
     this.emit("changed");
     return { ok: true, inProvider };
   }
@@ -381,7 +409,7 @@ export class WorkStore extends EventEmitter {
     const archived = this.state.archived || {};
     for (const s of this.sessions.list()) {
       const links = linkedBy.get(s.id) || [];
-      const isArchived = !!archived[`${s.provider}:${s.id}`];
+      const isArchived = !!archived[`${s.provider}:${s.id}`] || !!s.nativeArchived;
       if (!links.length && now - s.lastActivity > RECENT_UNLINKED_MS) continue;
       const ack = Math.max(this.state.acks[`${s.provider}:${s.id}`] || 0, ...links.map((l) => Date.parse(l.entry.ack || 0) || 0));
       const status = deriveStatus(s, { ack, since, now });
@@ -398,7 +426,9 @@ export class WorkStore extends EventEmitter {
     // Linked sessions the index hasn't seen (older than the scan window, or another machine).
     for (const [id, links] of linkedBy) if (!seen.has(id)) {
       const e = links[0].entry;
-      sessions.push({ provider: e.provider, id, client: e.client, title: e.title || "(not found locally)", status: "unknown", missions: links.map((l) => l.mission.dir), suggested: [], jira: [] });
+      // A linked session whose transcript Codex moved away when it was archived natively.
+      const native = !!this.sessions.nativeArchivedIds?.has(`${e.provider}:${id}`);
+      sessions.push({ provider: e.provider, id, client: e.client, title: e.title || (native ? "(archived)" : "(not found locally)"), status: native ? "offline" : "unknown", archived: native || !!archived[`${e.provider}:${id}`], missions: links.map((l) => l.mission.dir), suggested: [], jira: [] });
     }
     const byId = new Map(sessions.map((s) => [s.id, s]));
     const missions = this.missions.map((m) => {
