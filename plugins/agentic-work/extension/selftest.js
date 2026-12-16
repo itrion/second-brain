@@ -60,7 +60,6 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     await commands.refresh();
     await until(() => getRefs().some((r) => r && r.head && r.id === mission.id));
     await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.head);
-    const refBefore = getRefs()[vscode.window.activeTextEditor.selection.active.line];
     await commands.stateNext();
     const nowIn = !!(await until(() => getSnap().missions.find((m) => m.id === mission.id).state === "INPROGRESS"));
     await sleep(300);
@@ -70,8 +69,12 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.head);
     await commands.moveDown();
     const moved = await until(() => headLine(mission.id) > headLine(other.id));
-    const line = vscode.window.activeTextEditor.selection.active.line;
-    step("stateAndMoveKeys", aboveBefore && !!moved, { nowIn, refBefore, aboveBefore, moved: !!moved, cursorStillOnItem: getRefs()[line]?.id === mission.id });
+    // The cursor travels with the moved heading (not left on the line it used to occupy).
+    const follows = !!(await until(() => vscode.window.activeTextEditor.selection.active.line === headLine(mission.id), 3000));
+    await commands.moveUp();
+    const back = await until(() => headLine(mission.id) < headLine(other.id));
+    const followsUp = !!(await until(() => vscode.window.activeTextEditor.selection.active.line === headLine(mission.id), 3000));
+    step("stateAndMoveKeys", nowIn && aboveBefore && !!moved && follows && !!back && followsUp, { nowIn, aboveBefore, moved: !!moved, follows, back: !!back, followsUp });
 
     // 5. The fake Codex session (branch has ABC-436412) is suggested for the new mission; link it.
     const sess = await until(() => getSnap().sessions.find((s) => s.suggested?.includes(mission.id)));

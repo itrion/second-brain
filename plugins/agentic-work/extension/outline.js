@@ -13,7 +13,7 @@
 // col 0 fold mark (or "-" for inbox), col 2 title. There is no priority: order is set by hand
 // (Shift+↑/↓) and the top of a section is the most important.
 
-const SECTION_ORDER = ["INPROGRESS", "NEXT", "FOLLOWING", "BLOCKED", "INBOX", "LATER", "SOME_DAY", "DONE", "WONT"];
+const SECTION_ORDER = ["BLOCKED", "INPROGRESS", "NEXT", "FOLLOWING", "INBOX", "LATER", "SOME_DAY", "DONE", "WONT"];
 const CLOSED = ["DONE", "WONT"];
 // Session status as a short word; the extension colours the ones that need you.
 const STATUS_WORD = {
@@ -93,45 +93,8 @@ function render(snap, {
   push(`Agentic Work${view ? "   " + view : ""}${upd ? "   " + upd : ""}`.padEnd(78) + "C-c menu", upd ? { kind: "header", pendingCol: `Agentic Work${view ? "   " + view : ""}   `.length } : null);
   push("");
 
-  // 1. Attention queue: only approvals and questions. Grouped by mission, in the order the
-  // missions appear below (sections, then hand-set order); sessions without a mission come last.
-  // Sessions of one mission share a line ("1 approve · 2 answer"); TAB opens it. At most
-  // ATTN_CAP lines show; the rest wait behind "N more". Only a text filter narrows it.
-  const attention = snap.attention.map((a) => sessionsById.get(a.id)).filter((s) => s && (filter?.kind !== "text" || sessionMatches(s, filter)));
-  push(`NEEDS YOU (${attention.length})`);
-  const groups = [];
-  const byMission = new Map();
-  for (const s of attention) {
-    const mid = s.missions?.[0];
-    if (mid && byMission.has(mid)) { byMission.get(mid).sessions.push(s); continue; }
-    const g = { mission: mid ? missionsById.get(mid) : null, mid, sessions: [s] };
-    if (mid) byMission.set(mid, g);
-    groups.push(g);
-  }
-  const pos = new Map();
-  [...snap.missions].sort((a, b) => (SECTION_ORDER.indexOf(a.state) - SECTION_ORDER.indexOf(b.state)) || byOrder({ ...a, kind: "mission" }, { ...b, kind: "mission" }))
-    .forEach((m, i) => pos.set(m.id, i));
-  groups.sort((a, b) => (a.mid ? pos.get(a.mid) ?? 1e6 : 1e9) - (b.mid ? pos.get(b.mid) ?? 1e6 : 1e9));
-  const single = (s, indent, withMission) => {
-    const where = withMission ? (s.missions?.length ? `→ ${missionsById.get(s.missions[0])?.title || s.missions[0]}` : s.suggested?.length ? `? ${missionsById.get(s.suggested[0])?.title || s.suggested[0]}` : "") : "";
-    return `${indent}${pad(word(s.status), 8)} ${pad(s.title, 44)} ${withMission ? pad(where, 34) + " " : ""}${s.provider} · ${ago(s.since, now)}`;
-  };
-  const shown = showAllAttention ? groups : groups.slice(0, ATTN_CAP);
-  for (const g of shown) {
-    if (g.sessions.length === 1 || !g.mid) {
-      const s = g.sessions[0];
-      push(single(s, "    ", true), { kind: "session", id: s.id, provider: s.provider, queue: true });
-      continue;
-    }
-    const open = attnOpen.get(g.mid) || false;
-    const counts = ATTN.map((st) => [st, g.sessions.filter((x) => x.status === st).length]).filter(([, n]) => n).map(([st, n]) => `${n} ${word(st)}`).join(" · ");
-    push(`  ${open ? "▾" : "▸"} ${pad(g.mission?.title || g.mid, 44)} ${counts}`, { kind: "attn-group", id: g.mid, head: true, sessions: g.sessions.map((x) => ({ provider: x.provider, id: x.id })) });
-    if (open) g.sessions.forEach((s) => push(single(s, "      ", false), { kind: "session", id: s.id, provider: s.provider, queue: true, group: g.mid }));
-  }
-  if (groups.length > ATTN_CAP) push(`  ${showAllAttention ? "▾ show fewer" : `▸ ${groups.length - ATTN_CAP} more`}`, { kind: "toggle", which: "attn" });
-  push("");
 
-  // 2. Work items by state (sections stay; sort applies inside each one)
+  // Work items by state, each section in hand-set order.
   const items = [
     ...snap.missions.map((m) => ({ ...m, kind: "mission" })),
     ...snap.inbox.map((i) => ({ ...i, kind: "inbox" })),
@@ -182,14 +145,56 @@ function render(snap, {
     push("");
   };
 
-  for (const state of SECTION_ORDER) {
-    if (CLOSED.includes(state)) continue;
+  const section = (state) => {
     const group = order(items.filter((i) => i.state === state));
-    if (!group.length) continue;
+    if (!group.length) return;
     push(`${state} (${group.length})`);
     group.forEach((it) => item(it, "", state));
     if (lines[lines.length - 1] !== "") push("");
+  };
+  // 1. BLOCKED comes first (only when something is blocked), with why under each title.
+  section("BLOCKED");
+
+  // 2. Attention queue: only approvals and questions. Grouped by mission, in the order the
+  // missions appear below (sections, then hand-set order); sessions without a mission come last.
+  // Sessions of one mission share a line ("1 approve · 2 answer"); TAB opens it. At most
+  // ATTN_CAP lines show; the rest wait behind "N more". Only a text filter narrows it.
+  const attention = snap.attention.map((a) => sessionsById.get(a.id)).filter((s) => s && (filter?.kind !== "text" || sessionMatches(s, filter)));
+  push(`NEEDS YOU (${attention.length})`);
+  const groups = [];
+  const byMission = new Map();
+  for (const s of attention) {
+    const mid = s.missions?.[0];
+    if (mid && byMission.has(mid)) { byMission.get(mid).sessions.push(s); continue; }
+    const g = { mission: mid ? missionsById.get(mid) : null, mid, sessions: [s] };
+    if (mid) byMission.set(mid, g);
+    groups.push(g);
   }
+  const pos = new Map();
+  [...snap.missions].sort((a, b) => (SECTION_ORDER.indexOf(a.state) - SECTION_ORDER.indexOf(b.state)) || byOrder({ ...a, kind: "mission" }, { ...b, kind: "mission" }))
+    .forEach((m, i) => pos.set(m.id, i));
+  groups.sort((a, b) => (a.mid ? pos.get(a.mid) ?? 1e6 : 1e9) - (b.mid ? pos.get(b.mid) ?? 1e6 : 1e9));
+  const single = (s, indent, withMission) => {
+    const where = withMission ? (s.missions?.length ? `→ ${missionsById.get(s.missions[0])?.title || s.missions[0]}` : s.suggested?.length ? `? ${missionsById.get(s.suggested[0])?.title || s.suggested[0]}` : "") : "";
+    return `${indent}${pad(word(s.status), 8)} ${pad(s.title, 44)} ${withMission ? pad(where, 34) + " " : ""}${s.provider} · ${ago(s.since, now)}`;
+  };
+  const shown = showAllAttention ? groups : groups.slice(0, ATTN_CAP);
+  for (const g of shown) {
+    if (g.sessions.length === 1 || !g.mid) {
+      const s = g.sessions[0];
+      push(single(s, "    ", true), { kind: "session", id: s.id, provider: s.provider, queue: true });
+      continue;
+    }
+    const open = attnOpen.get(g.mid) || false;
+    const counts = ATTN.map((st) => [st, g.sessions.filter((x) => x.status === st).length]).filter(([, n]) => n).map(([st, n]) => `${n} ${word(st)}`).join(" · ");
+    push(`  ${open ? "▾" : "▸"} ${pad(g.mission?.title || g.mid, 44)} ${counts}`, { kind: "attn-group", id: g.mid, head: true, sessions: g.sessions.map((x) => ({ provider: x.provider, id: x.id })) });
+    if (open) g.sessions.forEach((s) => push(single(s, "      ", false), { kind: "session", id: s.id, provider: s.provider, queue: true, group: g.mid }));
+  }
+  if (groups.length > ATTN_CAP) push(`  ${showAllAttention ? "▾ show fewer" : `▸ ${groups.length - ATTN_CAP} more`}`, { kind: "toggle", which: "attn" });
+  push("");
+
+  // 3. The other active sections.
+  for (const state of SECTION_ORDER) if (!CLOSED.includes(state) && state !== "BLOCKED") section(state);
   // DONE / WONT: one foldable line; inside, missions open and navigate like the others.
   const closedItems = order(items.filter((i) => CLOSED.includes(i.state)));
   if (closedItems.length) {
@@ -298,7 +303,7 @@ Order is priority: the top of each section matters most. Move items with Shift+�
 Links: a line ending in \`↗ N\` has N links (PRs, Jira issues, Teams messages, notes). Hover it to see them, or press \`Ctrl+C o\`. Agents add them with \`aw ref <mission> <url> [--subtask "<text>"]\`; Jira keys in the text link through the \`agenticWork.jiraUrl\` setting.
 NEEDS YOU only lists sessions stopped on you: approve (a permission is waiting) and answer (the agent asked you something, with a question tool or in plain text). It follows the order of the missions below; sessions without a mission come last. Sessions of one mission share a line (TAB opens it, a marks them all as read); after 5 lines the rest wait behind "N more". While you look at the outline, new lines never push it around: the header shows "↻ N new · g to show".
 A finished turn that asks nothing is not urgent: it shows a ● on its session and on its mission line until you open it (RET) or press a.
-BLOCKED missions show why under their title ("blocked by: …"), from the reason given when they moved to BLOCKED.
+BLOCKED comes first, above NEEDS YOU, and only when something is blocked; each blocked mission shows why under its title ("blocked by: …"), from the reason given when it moved to BLOCKED.
 Session status: approve · answer (need you, coloured) · ● unread · running · idle · offline.
 Agents link a session to a subtask with \`aw link <mission> --subtask "<text>"\`.
 `;

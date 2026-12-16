@@ -249,18 +249,41 @@ function decorateOutline() {
   }
 }
 
-// Keep the cursor on the same item across re-renders.
+// Keep the cursor on the same item across re-renders. A command that moves an item (Shift+↑/↓,
+// a state change) pins it: the first re-render that shows the item on another line puts the
+// cursor there, even if another item took its old line, and then the pin ends. Moving the
+// cursor (by hand or with a navigation command) drops the pin.
 let lastRef = null;
+let pinned = null; // { ref, fromLine, until }
+const PIN_MS = 4000;
+const pinFocus = (ref) => {
+  const ed = vscode.window.visibleTextEditors.find((x) => x.document.uri.toString() === OUTLINE_URI.toString());
+  pinned = { ref, fromLine: ed ? ed.selection.active.line : -1, until: Date.now() + PIN_MS };
+  lastRef = ref;
+};
+const pinnedRef = () => (pinned && Date.now() < pinned.until ? pinned.ref : null);
 function trackCursor(context) {
   context.subscriptions.push(vscode.window.onDidChangeTextEditorSelection((e) => {
-    if (e.textEditor.document.uri.toString() === OUTLINE_URI.toString()) lastRef = outlineRefs[e.selections[0].active.line] || lastRef;
+    if (e.textEditor.document.uri.toString() !== OUTLINE_URI.toString()) return;
+    const byUser = e.kind === vscode.TextEditorSelectionChangeKind.Keyboard || e.kind === vscode.TextEditorSelectionChangeKind.Mouse;
+    if (byUser) pinned = null;
+    else if (pinnedRef()) return; // a re-render shifted lines under a pinned item: keep the pin
+    lastRef = outlineRefs[e.selections[0].active.line] || lastRef;
   }));
   context.subscriptions.push(vscode.window.onDidChangeVisibleTextEditors(() => decorateOutline()));
   changeEmitter.event(() => setTimeout(() => {
     decorateOutline();
     const ed = vscode.window.visibleTextEditors.find((x) => x.document.uri.toString() === OUTLINE_URI.toString());
-    if (!ed || !lastRef) return;
-    const line = outlineRefs.findIndex((r) => sameRef(r, lastRef));
+    const pin = pinnedRef();
+    if (pin && ed) {
+      const at = outlineRefs.findIndex((r) => sameRef(r, pin));
+      if (at < 0 || at === pinned.fromLine) return; // the move hasn't shown up yet
+      pinned = null;
+      lastRef = pin;
+    }
+    const want = lastRef;
+    if (!ed || !want) return;
+    const line = outlineRefs.findIndex((r) => sameRef(r, want));
     if (line >= 0 && line !== ed.selection.active.line) {
       const pos = new vscode.Position(line, 2);
       ed.selection = new vscode.Selection(pos, pos);
@@ -277,6 +300,7 @@ function moveTo(line) {
   ed.selection = new vscode.Selection(pos, pos);
   ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
   lastRef = outlineRefs[line] || lastRef;
+  pinned = null;
   return true;
 }
 const rerender = (focus) => { if (focus) lastRef = focus; changeEmitter.fire(OUTLINE_URI); };
@@ -503,6 +527,7 @@ const commands = {
       note = await vscode.window.showInputBox({ title: `Move to ${state}`, prompt: `Why ${state}? It is logged as a progress line.`, placeHolder: state === "FOLLOWING" ? "e.g. PR opened, waiting on review" : state === "BLOCKED" ? "e.g. waiting on DNS fix from platform team" : "e.g. superseded by …", ignoreFocusOut: true, validateInput: (v) => (v.trim() ? null : "A reason is required") });
       if (!note?.trim()) return;
     }
+    if (r.head || r.kind === "inbox") pinFocus({ kind: r.kind, id: r.id, key: r.key, head: true });
     await call("work/update", { target: target(r), op: { type: "setState", state, ...(note ? { note: note.trim() } : {}) } });
   },
   stateNext: () => commands.cycleState(1),
@@ -513,7 +538,7 @@ const commands = {
   async move(dir) {
     const r = need(["mission", "inbox"]);
     if (!r) return;
-    lastRef = { ...r, head: true };
+    pinFocus({ kind: r.kind, id: r.id, key: r.key, head: true });
     await call("work/update", { target: target(r), op: { type: "move", dir } });
   },
   moveUp: () => commands.move(-1),
