@@ -1,0 +1,124 @@
+// Work service: one long-running process per work root, listening on a Unix socket.
+// Every client (VS Code windows, Emacs via the stdio bridge, the MCP bridge for agents)
+// speaks LSP-framed JSON-RPC to it.
+// Usage: node server.mjs --root <workRoot> [--home <dir>]
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { Connection } from "./rpc.mjs";
+import { WorkStore } from "./store.mjs";
+import { SessionIndex, APPROVAL_GRACE_MS } from "./sessions.mjs";
+import { servicePaths, buildId } from "./client.mjs";
+
+const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
+const ROOT = path.resolve(arg("--root"));
+const HOME = arg("--home", process.env.HOME);
+const POLL_MS = Number(arg("--poll", 3000));
+const { dir, socket } = servicePaths(ROOT, HOME);
+const BUILD = buildId();
+const say = (...a) => console.log(new Date().toISOString(), ...a);
+
+// Refuse to start twice for the same root.
+const existing = await new Promise((resolve) => {
+  const s = net.connect(socket);
+  s.once("connect", () => { s.destroy(); resolve(true); });
+  s.once("error", () => resolve(false));
+});
+if (existing) { say("already running", socket); process.exit(0); }
+
+const sessions = new SessionIndex({ home: HOME });
+sessions.scan();
+const store = new WorkStore({ root: ROOT, stateDir: dir, sessions });
+store.watch();
+// Missions are ordered by hand; give any mission without an `order` one (first run keeps the old order).
+store.seedOrder("service").catch((e) => console.error("seedOrder", e.message));
+const conns = new Set();
+
+let lastJson = "";
+let broadcastTimer;
+function broadcast(force = false) {
+  clearTimeout(broadcastTimer);
+  broadcastTimer = setTimeout(() => {
+    const snap = store.snapshot();
+    const json = JSON.stringify({ ...snap, generatedAt: null });
+    if (!force && json === lastJson) return;
+    lastJson = json;
+    for (const c of conns) c.notify("work/changed", snap);
+  }, 60);
+}
+store.on("changed", () => broadcast());
+
+setInterval(() => {
+  try {
+    if (!sessions.scan()) return;
+    broadcast();
+    // A fresh permission request becomes "approve" only after the grace period; re-check then.
+    setTimeout(() => broadcast(), APPROVAL_GRACE_MS + 200).unref();
+  } catch (e) { say("scan error", e.message); }
+}, POLL_MS).unref();
+setInterval(() => broadcast(), 30000).unref(); // time-based transitions (running -> idle)
+
+const server = net.createServer((sock) => {
+  const conn = new Connection(sock);
+  conns.add(conn);
+  let actor = "human";
+  conn.on("close", () => conns.delete(conn));
+  conn.on("error", (e) => say("conn error", e.message));
+  conn.onRequest("initialize", ({ initializationOptions: o = {} } = {}) => {
+    actor = o.actor || (o.role === "agent" ? "agent" : "human");
+    if (o.role === "editor") store.attachEditor(conn);
+    return {
+      capabilities: { textDocumentSync: 1 },
+      serverInfo: { name: "agentic-work", buildId: BUILD, root: ROOT },
+    };
+  });
+  conn.onNotification("initialized", () => {});
+  conn.onRequest("shutdown", () => null);
+  conn.onNotification("exit", () => {});
+  conn.onRequest("work/shutdown", () => { setTimeout(() => process.exit(0), 50); return { ok: true }; });
+  conn.onRequest("work/snapshot", () => store.snapshot());
+  const who = (p) => p?.actor || actor;
+  conn.onRequest("work/update", (p) => store.update(p.target, p.op, who(p)));
+  conn.onRequest("work/datePrefixFolders", (p) => store.datePrefixFolders(who(p)));
+  conn.onRequest("work/addLink", (p) => store.addLink(p.mission, p.url, p.subtask, who(p)));
+  conn.onRequest("work/capture", (p) => store.capture(p, who(p)));
+  conn.onRequest("work/createMission", (p) => store.createMission(p, who(p)));
+  conn.onRequest("work/promote", (p) => store.promote(p.key, who(p)));
+  conn.onRequest("work/deleteMission", (p) => store.deleteMission(p.mission, who(p)));
+  conn.onRequest("work/writeNote", (p) => store.writeNote(p.mission, p.name, p.content, who(p)));
+  conn.onRequest("work/ackSession", (p) => store.ackSession(p.provider, p.id, who(p)));
+  conn.onRequest("work/archiveSession", (p) => store.archiveSession(p.provider, p.id, who(p), { archive: p.archive !== false }));
+  conn.onRequest("work/linkSession", (p) => store.linkSession(p.mission, p.provider, p.id, who(p), p.subtask));
+  conn.onRequest("work/unlinkSession", (p) => store.updateMission(p.mission, { type: "unlinkSession", sessionId: p.id }, who(p)));
+  conn.onRequest("work/getMission", (p) => {
+    const m = store.findMission(p.mission);
+    return { ...store.snapshot().missions.find((x) => x.id === m.dir), text: store.readText(m.file) };
+  });
+});
+
+// Two editors can start a service at the same moment. Only the one that actually listens owns
+// (and may remove) the socket; a loser checks whether a live service answers and bows out.
+fs.mkdirSync(dir, { recursive: true });
+let owner = false;
+const listen = (retry) => server.listen(socket, () => {
+  owner = true;
+  fs.chmodSync(socket, 0o600);
+  say(`listening ${socket} root=${ROOT} build=${BUILD}`);
+});
+server.on("error", (e) => {
+  if (e.code !== "EADDRINUSE") { say(`server error: ${e.message}`); process.exit(1); }
+  const probe = net.connect(socket);
+  probe.once("connect", () => { probe.destroy(); say("another service is already listening; exiting"); process.exit(0); });
+  probe.once("error", () => {
+    if (server.retried) { say("socket still busy; exiting"); process.exit(1); }
+    server.retried = true;
+    try { fs.unlinkSync(socket); } catch {} // stale socket from a crashed service
+    listen();
+  });
+});
+listen();
+const release = () => { if (owner) { try { fs.unlinkSync(socket); } catch {} } };
+const stop = () => { release(); process.exit(0); };
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
+process.on("exit", release);

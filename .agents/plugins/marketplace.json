@@ -1,0 +1,20 @@
+{
+  "name": "notepad-local",
+  "interface": {
+    "displayName": "Johan's Notepad"
+  },
+  "plugins": [
+    {
+      "name": "notepad-workspace",
+      "source": {
+        "source": "local",
+        "path": "./plugins/notepad-workspace"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

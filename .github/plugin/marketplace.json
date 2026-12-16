@@ -1,0 +1,17 @@
+{
+  "name": "notepad-local",
+  "owner": {
+    "name": "Johan"
+  },
+  "metadata": {
+    "description": "Johan's personal local plugin marketplace."
+  },
+  "plugins": [
+    {
+      "name": "notepad-workspace",
+      "description": "Personal engineering operating-system skills for planning, communication, investigations, and workspace evolution.",
+      "version": "0.2.1",
+      "source": "plugins/notepad-workspace"
+    }
+  ]
+}

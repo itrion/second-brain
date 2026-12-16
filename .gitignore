@@ -1,0 +1,51 @@
+# Allowlist: ignore everything, then re-include the system files. Content (work/, meetings/,
+# mails/, notes, briefings, client.md, ...) stays local. To track a new system file, add a "!" line.
+/*
+!/.gitignore
+!/README.md
+!/AGENTS.md
+!/client.example.md
+
+# Agents and their memory (memory holds client-neutral style and preferences; client details go in client.md)
+!/agents/
+!/memory/
+
+# Plugin marketplaces (Codex, Copilot)
+!/.agents/
+!/.github/
+
+# Plugins: the skills package and the agentic-work tooling (spikes stay local)
+!/plugins/
+/plugins/*
+!/plugins/notepad-workspace/
+!/plugins/agentic-work/
+# Client-specific skills: kept locally, never committed
+/plugins/notepad-workspace/skills/az-pim-request-contributor/
+/plugins/notepad-workspace/skills/query-logs/
+/plugins/notepad-workspace/skills/setup-codex-agents/
+/plugins/notepad-workspace/skills/repo-babysit-pr/
+/plugins/notepad-workspace/skills/flow-map/
+
+# System design docs
+!/documents and templates/
+/documents and templates/*
+!/documents and templates/AI/
+/documents and templates/AI/*
+!/documents and templates/AI/workspace-system/
+
+# Folder layout: READMEs only
+!/rca/
+/rca/*
+!/rca/README.md
+!/signals/
+/signals/**
+!/signals/README.md
+!/signals/copilot/
+!/signals/copilot/README.md
+
+# Everywhere
+.DS_Store
+__pycache__/
+*.pyc
+node_modules/
+*.fetch

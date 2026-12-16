@@ -1,0 +1,13 @@
+{
+  "scopeName": "source.agentic-outline",
+  "patterns": [
+    { "match": "^\\s+[▸▾ ] (\\[ \\])", "captures": { "1": { "name": "keyword.control.checkbox.agentic" } } },
+    { "match": "^(NEEDS YOU) \\(\\d+\\)", "name": "markup.heading.agentic keyword.control" },
+    { "match": "^(INPROGRESS|NEXT|FOLLOWING|BLOCKED|INBOX|LATER|SOME_DAY|LINK SUGGESTIONS)\\b.*$", "name": "markup.heading.agentic entity.name.section" },
+    { "match": "^[▸▾] (DONE / WONT|\\d+ other sessions?|\\d+ archived)\\b.*$", "name": "comment.line.section.agentic" },
+    { "match": "^\\s+(Sessions|Subtasks)$", "name": "entity.name.tag.group.agentic" },
+    { "match": "^Agentic Work.*$", "name": "markup.heading.agentic" },
+    { "match": "\\b[A-Z][A-Z0-9]{1,9}-\\d{1,7}\\b", "name": "string.other.link.agentic" },
+    { "match": "^\\s*[▸▾]", "name": "comment.fold.agentic" }
+  ]
+}

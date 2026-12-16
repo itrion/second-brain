@@ -1,0 +1,306 @@
+// Renders a work snapshot as a keyboard-driven text buffer (org-agenda style).
+// Returns { text, refs } where refs[line] says which item that line belongs to.
+//
+// Layout (columns are fixed so headings never look nested by accident):
+//   ▸ Mission title                         ABC-1   2/5   1 needs you  ●
+//       blocked by: waiting on DNS fix        (BLOCKED missions only)
+//       Sessions
+//         ●        Session title            codex · 2h
+//       Subtasks
+//     ▸ [ ] Subtask text  · 1 session
+//             running  Session on that subtask   claude · 5m
+//   - Inbox item
+// col 0 fold mark (or "-" for inbox), col 2 title. There is no priority: order is set by hand
+// (Shift+↑/↓) and the top of a section is the most important.
+
+const SECTION_ORDER = ["INPROGRESS", "NEXT", "FOLLOWING", "BLOCKED", "INBOX", "LATER", "SOME_DAY", "DONE", "WONT"];
+const CLOSED = ["DONE", "WONT"];
+// Session status as a short word; the extension colours the ones that need you.
+const STATUS_WORD = {
+  "needs-approval": "approve", "needs-input": "answer", unread: "●",
+  running: "running", idle: "idle", offline: "offline", unknown: "unknown",
+};
+const STATUS_LABEL = {
+  "needs-approval": "needs approval", "needs-input": "asks you something", unread: "finished, not read yet",
+  running: "running", idle: "idle", offline: "offline", unknown: "unknown",
+};
+const ATTN = ["needs-approval", "needs-input"];
+const SUGGEST_WINDOW_MS = 24 * 3600000;
+const ATTN_CAP = 5;
+const word = (st) => STATUS_WORD[st] || "unknown";
+
+const ago = (ms, now) => {
+  if (!ms) return "";
+  const m = Math.round((now - ms) / 60000);
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
+};
+const pad = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s.padEnd(n); };
+const subKey = (missionId, text) => `${missionId}\u0000${text}`;
+// Lines with links end in a quiet "↗ N"; hover (or Ctrl+C o) shows them with real icons.
+const withLinks = (line, ref, links) => {
+  if (!links?.length) return [line, ref];
+  const base = line.trimEnd();
+  return [`${base}  ↗ ${links.length}`, { ...ref, links, linkCol: base.length + 2 }];
+};
+
+// ---------------------------------------------------------------- order & filter
+// Missions: their hand-set `order` (lower = higher up), then creation date. Inbox: file order.
+const byOrder = (a, b) => (a.kind === b.kind ? 0 : a.kind === "mission" ? -1 : 1)
+  || (a.kind === "mission" ? (a.order ?? Infinity) - (b.order ?? Infinity) || String(a.created || "").localeCompare(String(b.created || "")) : (a.line ?? 0) - (b.line ?? 0));
+const sessionSort = (a, b) => ATTN.includes(b.status) - ATTN.includes(a.status) || (b.status === "unread") - (a.status === "unread") || (b.lastActivity || 0) - (a.lastActivity || 0);
+
+// filter: null | { kind: "needs" | "state" | "tag" | "text", value }
+function filterLabel(f) {
+  if (!f) return "";
+  return f.kind === "needs" ? "needs you" : f.kind === "text" ? `"${f.value}"` : `${f.kind} ${f.value}`;
+}
+function itemMatches(it, f) {
+  if (!f) return true;
+  const q = String(f.value || "").toLowerCase();
+  switch (f.kind) {
+    case "needs": return it.kind === "mission" && it.sessions.some((s) => !s.archived && ATTN.includes(s.status));
+    case "state": return it.state === f.value;
+    case "tag": return (it.tags || []).some((t) => t.toLowerCase() === q);
+    case "text": return [it.title, ...(it.jira || []), ...(it.tags || []), ...((it.subtaskList || []).map((t) => t.text)), ...((it.sessions || []).map((s) => s.title))]
+      .some((x) => String(x || "").toLowerCase().includes(q));
+    default: return true;
+  }
+}
+// Session lists follow "needs you" and text filters; mission-only filters (state, tag) hide them.
+const sessionMatches = (s, f) => !f || (f.kind === "needs" ? ATTN.includes(s.status) : f.kind === "text" ? String(s.title || "").toLowerCase().includes(String(f.value).toLowerCase()) : false);
+
+// ---------------------------------------------------------------- render
+// open: Map missionId -> bool; subOpen: Map subKey -> bool. Missing entries use defaultFold:
+// 0 all folded, 1 missions open, 2 missions and subtasks open (Shift+TAB cycles it).
+function render(snap, {
+  now = Date.now(), open = new Map(), subOpen = new Map(), defaultFold = 0,
+  showDone = false, showOthers = false, showArchived = false, filter = null,
+  attnOpen = new Map(), showAllAttention = false, pending = 0,
+} = {}) {
+  const lines = [];
+  const refs = [];
+  const push = (text, ref = null) => { lines.push(text.trimEnd()); refs.push(ref); };
+  const missionsById = new Map(snap.missions.map((m) => [m.id, m]));
+  const sessionsById = new Map(snap.sessions.map((s) => [s.id, s]));
+  const isOpen = (id) => (open.has(id) ? open.get(id) : defaultFold >= 1);
+  const isSubOpen = (k) => (subOpen.has(k) ? subOpen.get(k) : defaultFold >= 2);
+
+  const view = filter ? `filter: ${filterLabel(filter)}` : "";
+  const upd = pending ? `↻ ${pending > 0 ? `${pending} new` : "changes"} · g to show` : "";
+  push(`Agentic Work${view ? "   " + view : ""}${upd ? "   " + upd : ""}`.padEnd(78) + "C-c menu", upd ? { kind: "header", pendingCol: `Agentic Work${view ? "   " + view : ""}   `.length } : null);
+  push("");
+
+  // 1. Attention queue: only approvals and questions. Grouped by mission, in the order the
+  // missions appear below (sections, then hand-set order); sessions without a mission come last.
+  // Sessions of one mission share a line ("1 approve · 2 answer"); TAB opens it. At most
+  // ATTN_CAP lines show; the rest wait behind "N more". Only a text filter narrows it.
+  const attention = snap.attention.map((a) => sessionsById.get(a.id)).filter((s) => s && (filter?.kind !== "text" || sessionMatches(s, filter)));
+  push(`NEEDS YOU (${attention.length})`);
+  const groups = [];
+  const byMission = new Map();
+  for (const s of attention) {
+    const mid = s.missions?.[0];
+    if (mid && byMission.has(mid)) { byMission.get(mid).sessions.push(s); continue; }
+    const g = { mission: mid ? missionsById.get(mid) : null, mid, sessions: [s] };
+    if (mid) byMission.set(mid, g);
+    groups.push(g);
+  }
+  const pos = new Map();
+  [...snap.missions].sort((a, b) => (SECTION_ORDER.indexOf(a.state) - SECTION_ORDER.indexOf(b.state)) || byOrder({ ...a, kind: "mission" }, { ...b, kind: "mission" }))
+    .forEach((m, i) => pos.set(m.id, i));
+  groups.sort((a, b) => (a.mid ? pos.get(a.mid) ?? 1e6 : 1e9) - (b.mid ? pos.get(b.mid) ?? 1e6 : 1e9));
+  const single = (s, indent, withMission) => {
+    const where = withMission ? (s.missions?.length ? `→ ${missionsById.get(s.missions[0])?.title || s.missions[0]}` : s.suggested?.length ? `? ${missionsById.get(s.suggested[0])?.title || s.suggested[0]}` : "") : "";
+    return `${indent}${pad(word(s.status), 8)} ${pad(s.title, 44)} ${withMission ? pad(where, 34) + " " : ""}${s.provider} · ${ago(s.since, now)}`;
+  };
+  const shown = showAllAttention ? groups : groups.slice(0, ATTN_CAP);
+  for (const g of shown) {
+    if (g.sessions.length === 1 || !g.mid) {
+      const s = g.sessions[0];
+      push(single(s, "    ", true), { kind: "session", id: s.id, provider: s.provider, queue: true });
+      continue;
+    }
+    const open = attnOpen.get(g.mid) || false;
+    const counts = ATTN.map((st) => [st, g.sessions.filter((x) => x.status === st).length]).filter(([, n]) => n).map(([st, n]) => `${n} ${word(st)}`).join(" · ");
+    push(`  ${open ? "▾" : "▸"} ${pad(g.mission?.title || g.mid, 44)} ${counts}`, { kind: "attn-group", id: g.mid, head: true, sessions: g.sessions.map((x) => ({ provider: x.provider, id: x.id })) });
+    if (open) g.sessions.forEach((s) => push(single(s, "      ", false), { kind: "session", id: s.id, provider: s.provider, queue: true, group: g.mid }));
+  }
+  if (groups.length > ATTN_CAP) push(`  ${showAllAttention ? "▾ show fewer" : `▸ ${groups.length - ATTN_CAP} more`}`, { kind: "toggle", which: "attn" });
+  push("");
+
+  // 2. Work items by state (sections stay; sort applies inside each one)
+  const items = [
+    ...snap.missions.map((m) => ({ ...m, kind: "mission" })),
+    ...snap.inbox.map((i) => ({ ...i, kind: "inbox" })),
+  ].filter((it) => itemMatches(it, filter));
+  const order = (group) => group.sort(byOrder);
+
+  const sessLine = (x, indent, width, ref) => push(`${indent}${pad(x.archived ? "archived" : word(x.status), 8)} ${pad(x.title || x.id, width)} ${x.provider}${x.lastActivity ? ` · ${ago(x.lastActivity, now)}` : ""}`, ref);
+
+  const item = (it, ind, section) => {
+    const closed = CLOSED.includes(it.state);
+    const label = section === "closed" ? `${pad(it.state, 5)} ` : "";
+    if (it.kind === "inbox") {
+      push(...withLinks(`${ind}- ${label}${pad(it.title, 62 - label.length)} ${(it.jira || []).join(",")}`, { kind: "inbox", key: it.key, head: true, dim: closed, section }, (it.jira || []).map((key) => ({ kind: "jira", key }))));
+      return;
+    }
+    const subs = it.subtasks.total ? `${it.subtasks.done}/${it.subtasks.total}` : "";
+    const waiting = it.sessions.filter((x) => !x.archived && ATTN.includes(x.status)).length;
+    const need = waiting ? `${waiting} need${waiting > 1 ? "" : "s"} you` : "";
+    const dot = it.sessions.some((x) => !x.archived && x.status === "unread") ? "●" : "";
+    const list = it.subtaskList || [];
+    const known = new Set(list.map((t) => t.text));
+    const ss = [...it.sessions].sort(sessionSort);
+    // A session linked to a subtask that no longer exists (renamed/removed) shows at mission level.
+    const missionSessions = ss.filter((x) => !x.subtask || !known.has(x.subtask));
+    const hasChildren = list.length || ss.length;
+    const opened = hasChildren && isOpen(it.id);
+    const ref = { kind: "mission", id: it.id };
+    const marks = [need, dot].filter(Boolean).join("  ");
+    push(...withLinks(`${ind}${!hasChildren ? " " : opened ? "▾" : "▸"} ${label}${pad(it.title, 58 - label.length)} ${pad((it.jira || []).join(","), 12)} ${pad(subs, 6)}${marks}`, { ...ref, head: true, dim: closed, section }, it.links));
+    // Why it is blocked, always visible (the reason given when it moved to BLOCKED).
+    if (it.state === "BLOCKED" && it.blockedBy) push(`${ind}    blocked by: ${it.blockedBy.text}   · ${it.blockedBy.actor} · ${it.blockedBy.at}`, { ...ref, blocked: true });
+    if (!opened) return;
+    if (missionSessions.length) {
+      push(`${ind}    Sessions`, { ...ref, group: "sessions" });
+      missionSessions.forEach((x) => sessLine(x, `${ind}      `, 44, { kind: "session", id: x.id, provider: x.provider, parent: it.id }));
+    }
+    if (list.length) {
+      push(`${ind}    Subtasks`, { ...ref, group: "subtasks" });
+      list.forEach((t, i) => {
+        const mine = ss.filter((x) => x.subtask === t.text);
+        const k = subKey(it.id, t.text);
+        const so = mine.length && isSubOpen(k);
+        const hint = mine.length && !so ? `  · ${mine.length} session${mine.length > 1 ? "s" : ""}` : "";
+        push(...withLinks(`${ind}    ${!mine.length ? " " : so ? "▾" : "▸"} [${t.done ? "x" : " "}] ${t.text}${hint}`, { ...ref, sub: i, subText: t.text, subDone: t.done, dim: t.done, subSessions: mine.length }, t.links));
+        if (so) mine.forEach((x) => sessLine(x, `${ind}          `, 40, { kind: "session", id: x.id, provider: x.provider, parent: it.id, parentSub: t.text }));
+      });
+    }
+    push("");
+  };
+
+  for (const state of SECTION_ORDER) {
+    if (CLOSED.includes(state)) continue;
+    const group = order(items.filter((i) => i.state === state));
+    if (!group.length) continue;
+    push(`${state} (${group.length})`);
+    group.forEach((it) => item(it, "", state));
+    if (lines[lines.length - 1] !== "") push("");
+  }
+  // DONE / WONT: one foldable line; inside, missions open and navigate like the others.
+  const closedItems = order(items.filter((i) => CLOSED.includes(i.state)));
+  if (closedItems.length) {
+    push(`${showDone ? "▾" : "▸"} DONE / WONT (${closedItems.length})`, { kind: "toggle", which: "done" });
+    if (showDone) closedItems.forEach((it) => item(it, "  ", "closed"));
+    if (lines[lines.length - 1] !== "") push("");
+  }
+
+  // 3. Unlinked sessions: only likely links are shown; the rest and archived ones fold away.
+  const attentionIds = new Set(snap.attention.map((a) => a.id));
+  const sOrder = sessionSort;
+  const unlinked = snap.sessions.filter((s) => !s.missions?.length && !s.archived && !attentionIds.has(s.id) && sessionMatches(s, filter)).sort(sOrder);
+  const suggestions = unlinked.filter((s) => s.suggested?.length && now - (s.lastActivity || 0) < SUGGEST_WINDOW_MS);
+  const others = unlinked.filter((s) => !suggestions.includes(s));
+  const archived = snap.sessions.filter((s) => s.archived && !s.missions?.length && (filter?.kind !== "text" || sessionMatches(s, filter))).sort(sOrder);
+  const loose = (s, label, ref) => {
+    const hint = s.suggested?.length ? `? ${missionsById.get(s.suggested[0])?.title || s.suggested[0]}` : "";
+    push(`  ${pad(label || word(s.status), 8)} ${pad(s.title, 44)} ${pad(hint, 36)} ${s.provider} · ${ago(s.lastActivity, now)}`, { kind: "session", id: s.id, provider: s.provider, archived: !!s.archived, ...ref });
+  };
+  if (suggestions.length) {
+    push(`LINK SUGGESTIONS (${suggestions.length}, l to link)`);
+    suggestions.forEach((s) => loose(s));
+    push("");
+  }
+  const hid = snap.hidden ? snap.hidden.helper + snap.hidden.test : 0;
+  push(`${showOthers ? "▾" : "▸"} ${others.length} other session${others.length === 1 ? "" : "s"}${hid ? `   (${hid} helper and test runs not shown)` : ""}`, { kind: "toggle", which: "others" });
+  if (showOthers) others.forEach((s) => loose(s, null, { under: "others" }));
+  push(`${showArchived ? "▾" : "▸"} ${archived.length} archived`, { kind: "toggle", which: "archived" });
+  if (showArchived) archived.forEach((s) => loose(s, "archived", { under: "archived" }));
+  return { text: lines.join("\n") + "\n", refs };
+}
+
+// ---------------------------------------------------------------- navigation helpers
+const isHeading = (r) => !!r && (r.head || r.kind === "toggle");
+// Parent line of the line at index i: session under a subtask -> subtask; anything inside a
+// mission -> mission; a closed mission -> the DONE / WONT line; others/archived rows -> toggle.
+function parentIndex(refs, i) {
+  const r = refs[i];
+  if (!r) return -1;
+  if (r.kind === "session" && r.queue && r.group) return refs.findIndex((x) => x && x.kind === "attn-group" && x.id === r.group);
+  if (r.kind === "session" && r.parentSub) return refs.findIndex((x) => x && x.kind === "mission" && x.id === r.parent && x.subText === r.parentSub);
+  if (r.kind === "session" && r.parent) return refs.findIndex((x) => x && x.head && x.kind === "mission" && x.id === r.parent);
+  if (r.kind === "mission" && !r.head) return refs.findIndex((x) => x && x.head && x.kind === "mission" && x.id === r.id);
+  if (r.head && r.section === "closed") return refs.findIndex((x) => x && x.kind === "toggle" && x.which === "done");
+  if (r.under) return refs.findIndex((x) => x && x.kind === "toggle" && x.which === r.under);
+  return -1;
+}
+const nextHeading = (refs, i, dir) => {
+  for (let j = i + dir; j >= 0 && j < refs.length; j += dir) if (isHeading(refs[j])) return j;
+  return -1;
+};
+
+const sameRef = (a, b) => !!a && !!b && a.kind === b.kind && (a.id ?? a.key ?? a.which) === (b.id ?? b.key ?? b.which)
+  && a.subText === b.subText && a.group === b.group && a.parent === b.parent && a.parentSub === b.parentSub && !!a.head === !!b.head && !!a.queue === !!b.queue;
+
+const HELP = `# Agentic Work — keys
+
+## Ctrl+C menu (anywhere except the terminal)
+
+Press \`Ctrl+C\`, then a key. If you pause, a menu shows what each key does.
+
+| Key | Outline | Mission file | Elsewhere |
+|---|---|---|---|
+| n | Next heading | | |
+| p | Previous heading | Add progress | |
+| u | Parent heading | | |
+| s | | Add subtask | |
+| f | Filter… | | |
+| t | Set state | Set state | |
+| Ctrl+C | Tick subtask | Tick checkbox | |
+| o | Open a link of this line (menu: ↑ ↓, Enter) | Open a link of this line | |
+| l | Link session (to a subtask on a subtask line) | | |
+| d | Delete mission / inbox item | | |
+| a | Open the outline | Open the outline | Open the outline |
+| c | Capture to inbox | Capture to inbox | Capture to inbox |
+| ? | This help | This help | This help |
+
+## Outline buffer (single keys)
+
+| Key | Action |
+|---|---|
+| ↑ / ↓ | Move line by line |
+| TAB | Open / close the mission, subtask or section under the cursor |
+| Shift+TAB | Cycle everything: folded → missions open → missions and subtasks open |
+| RET | Open mission file; open a session in its own app (Codex, Claude desktop, Copilot chat); toggles a section line |
+| i | Session details |
+| g | Show updates waiting (↻ in the header) and refresh |
+| c | Capture an inbox item (\`Title :tag:\` sets tags) |
+| N | New mission |
+| P | Promote inbox item to a mission |
+| X | Delete mission (moved to .trash/, restorable) or inbox item |
+| t | Set state (fast keys: i n p f b l s d w) |
+| Shift+← / Shift+→ | Previous / next state |
+| Shift+↑ / Shift+↓ (or Alt+↑ / Alt+↓) | Move the mission or inbox item up / down in its section |
+| p | Add a progress line |
+| s | Add a subtask |
+| a | Mark a session as read (clears its dot or its answer) |
+| l | Link a session to a mission; on a subtask line, link a session to that subtask |
+| u | Unlink session (unarchive if archived) |
+| x | Archive the session under the cursor (also in Codex for Codex threads) |
+| r | Resume session in its original client |
+| D / U / Z | Show / hide DONE and WONT / other sessions / archived sessions |
+| b | Board view |
+
+Order is priority: the top of each section matters most. Move items with Shift+↑ / Shift+↓.
+Links: a line ending in \`↗ N\` has N links (PRs, Jira issues, Teams messages, notes). Hover it to see them, or press \`Ctrl+C o\`. Agents add them with \`aw ref <mission> <url> [--subtask "<text>"]\`; Jira keys in the text link through the \`agenticWork.jiraUrl\` setting.
+NEEDS YOU only lists sessions stopped on you: approve (a permission is waiting) and answer (the agent asked you something, with a question tool or in plain text). It follows the order of the missions below; sessions without a mission come last. Sessions of one mission share a line (TAB opens it, a marks them all as read); after 5 lines the rest wait behind "N more". While you look at the outline, new lines never push it around: the header shows "↻ N new · g to show".
+A finished turn that asks nothing is not urgent: it shows a ● on its session and on its mission line until you open it (RET) or press a.
+BLOCKED missions show why under their title ("blocked by: …"), from the reason given when they moved to BLOCKED.
+Session status: approve · answer (need you, coloured) · ● unread · running · idle · offline.
+Agents link a session to a subtask with \`aw link <mission> --subtask "<text>"\`.
+`;
+
+module.exports = { render, sameRef, parentIndex, nextHeading, isHeading, subKey, HELP, SECTION_ORDER, STATUS_LABEL, STATUS_WORD, ATTN, filterLabel };

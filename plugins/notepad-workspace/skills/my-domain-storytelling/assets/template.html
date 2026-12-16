@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Domain story</title>
+<style>
+  :root {
+    --bg: #f8fafc; --panel: #ffffff; --ink: #0f172a; --muted: #64748b; --line: #cbd5e1;
+    --ok: #2563eb; --warn: #d97706; --bad: #dc2626; --future: #7c3aed; --decide: #0d9488;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 16px 24px 8px; }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header p { margin: 0; color: var(--muted); }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 24px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  nav button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; }
+  nav button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  main { padding: 16px 24px 40px; }
+  .story-head h2 { margin: 0 0 4px; font-size: 18px; }
+  .story-head p { margin: 0 0 12px; color: var(--muted); max-width: 1100px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .canvas { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  svg { width: 100%; height: auto; display: block; }
+  .controls { display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; flex-wrap: wrap; }
+  .controls button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; font: inherit; }
+  .controls button:hover { background: #f1f5f9; }
+  .controls .counter { color: var(--muted); margin-left: 4px; }
+  .controls label { color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .narration { margin-top: 10px; background: var(--panel); border: 1px solid var(--line); border-left: 6px solid var(--ok); border-radius: 10px; padding: 12px 16px; min-height: 120px; }
+  .narration .meta { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+  .narration .sentence { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+  .narration .detail { color: #334155; }
+  .narration code, .steps code, td code, .note code { background: #f1f5f9; padding: 0 4px; border-radius: 4px; font-size: 12.5px; }
+  .chip { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; }
+  .tone-ok { color: var(--ok); } .tone-warn { color: var(--warn); } .tone-bad { color: var(--bad); }
+  .tone-future { color: var(--future); } .tone-decide { color: var(--decide); }
+  .steps { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; max-height: 760px; overflow: auto; }
+  .steps ol { margin: 0; padding: 0; list-style: none; }
+  .steps li { display: grid; grid-template-columns: 26px 1fr; gap: 8px; padding: 6px; border-radius: 8px; cursor: pointer; opacity: .55; }
+  .steps li.done { opacity: .85; }
+  .steps li.current { opacity: 1; background: #eff6ff; }
+  .steps li .n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700; }
+  .steps .phase { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 18px; height: 0; border-top: 3px solid; display: inline-block; }
+  .note { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 10px 14px; margin-top: 12px; }
+  .note.good { background: #f0fdf4; border-color: #bbf7d0; }
+  .note.open { background: #f0fdfa; border-color: #99f6e4; }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { border-bottom: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-size: 13px; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  .tag { display: inline-block; font-weight: 700; font-size: 12px; padding: 1px 8px; border-radius: 6px; color: #fff; }
+  .keep { background: #16a34a; } .discard { background: var(--bad); } .decide { background: var(--decide); } .change { background: var(--warn); }
+  .node text { font-size: 12.5px; fill: var(--ink); }
+  .node .sub { font-size: 10.5px; fill: var(--muted); }
+  .node { transition: opacity .4s; }
+  .arrow { transition: opacity .4s, stroke-width .3s; }
+  .arrow.active path.line { stroke-dasharray: 10 6; animation: dash 1s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -32; } }
+  .bubble { transition: opacity .4s; }
+  .bubble.active circle { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { r: 15; } }
+  .shortlabel { font-size: 12.5px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 5px; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <p id="subtitle"></p>
+</header>
+<nav id="tabs"></nav>
+<main id="main"></main>
+
+<script>
+/* === MODEL START: replace only this block; see SKILL.md for the schema === */
+const MODEL = {
+  title: 'Order checkout: today vs proposed, end to end',
+  subtitle: 'Domain-storytelling style: actors (people, agents, systems) act on work objects in numbered steps. Step with ◀ ▶ or the arrow keys, or press Play. Written from the code on <code>branch</code> at <code>sha</code>, YYYY-MM-DD.',
+  stories: {
+    today: {
+      tab: 'A · Today',
+      title: 'A. Today: the API charges the card before stock is reserved',
+      intro: 'One or two sentences: who acts, what changes hands, what goes wrong.',
+      view: [1200, 520],
+      nodes: [
+        { id: 'customer', kind: 'person', label: 'Customer', x: 90, y: 100 },
+        { id: 'order', kind: 'object', label: 'Order', sub: 'status Pending', x: 330, y: 100 },
+        { id: 'api', kind: 'system', label: '⚙️ Orders API', sub: 'OrderController', x: 580, y: 100 },
+        { id: 'charge', kind: 'object', label: 'Card charge', sub: 'PaymentService', x: 830, y: 100 },
+        { id: 'stock', kind: 'object', label: 'Stock reservation', sub: 'InventoryClient', x: 580, y: 330 },
+        { id: 'agent', kind: 'agent', label: '🤖 Support agent', sub: 'refund workflow', x: 830, y: 330 },
+      ],
+      steps: [
+        { from: 'customer', to: 'order', phase: 'Order', tone: 'ok', short: 'places', text: 'The Customer places an Order.', detail: 'Ground each step in code: <code>OrderController.Create</code>.' },
+        { from: 'order', to: 'api', phase: 'Order', tone: 'ok', short: 'submitted', text: 'The Order reaches the Orders API.', detail: '' },
+        { from: 'api', to: 'charge', phase: 'Pay', tone: 'warn', short: 'charges first', text: 'The API charges the card before checking stock.', detail: 'Cost or caveat steps use tone warn.' },
+        { from: 'api', to: 'stock', phase: 'Reserve', tone: 'bad', short: 'out of stock', text: 'Stock reservation fails after the charge.', detail: 'Problems use tone bad.' },
+        { from: 'stock', to: 'agent', phase: 'Recover', tone: 'decide', short: 'refund?', bend: -60, text: 'Who refunds the card? Open question.', detail: 'Open decisions use tone decide; list the options here.' },
+      ],
+      notes: [
+        { cls: 'good', html: '<b>Measured:</b> numbers that support the story.' },
+        { cls: '', html: '<b>Gap:</b> what this flow does not cover.' },
+      ],
+    },
+  },
+  // Optional: side-by-side table by concern. First column is the concern.
+  compare: {
+    tab: 'Compare', title: 'Side by side, by concern', intro: 'Teal "Decide" cells are open decisions.',
+    headers: ['', 'A · Today', 'B · Proposed'],
+    rows: [
+      ['When the card is charged', 'Before stock is reserved', 'After stock is reserved'],
+      ['Refund path', 'Manual', '<span class="tag decide">Decide</span>'],
+    ],
+  },
+  // Optional: keep / discard / change / decide board. Third column must be keep|discard|change|decide.
+  board: {
+    tab: 'Keep / discard', title: 'What to keep, discard or decide', intro: 'A proposal for discussion.',
+    headers: ['Piece', 'From', 'Verdict', 'Why'],
+    rows: [
+      ['Charge-before-reserve in <code>OrderController</code>', 'Today', 'change', 'Reserve first, then charge.'],
+    ],
+  },
+};
+/* === MODEL END === */
+
+const TONES = {
+  ok:     { color: '#2563eb', label: 'Normal' },
+  warn:   { color: '#d97706', label: 'Cost / caveat' },
+  bad:    { color: '#dc2626', label: 'Problem' },
+  future: { color: '#7c3aed', label: 'Planned / future' },
+  decide: { color: '#0d9488', label: 'Open decision' },
+};
+
+// Node kinds: person, agent (LLM or agent), system (service/worker), object (work object).
+const SIZE = { person: [34, 46], agent: [66, 30], system: [80, 30], object: [84, 28] };
+
+
+
+const STORIES = MODEL.stories, COMPARE = MODEL.compare, BOARD = MODEL.board;
+const TAB_ORDER = [...Object.keys(STORIES), ...(COMPARE ? ['compare'] : []), ...(BOARD ? ['board'] : [])];
+let state = { tab: TAB_ORDER[0], step: 0, timer: null, speed: 2600 };
+
+function el(tag, attrs = {}, children = []) {
+  const ns = ['svg', 'g', 'path', 'circle', 'rect', 'text', 'tspan', 'line', 'defs', 'marker', 'polygon', 'title', 'ellipse'].includes(tag) ? 'http://www.w3.org/2000/svg' : null;
+  const node = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'html') node.innerHTML = v; else if (k === 'text') node.textContent = v; else node.setAttribute(k, v);
+  }
+  for (const c of [].concat(children)) if (c) node.appendChild(c);
+  return node;
+}
+
+function renderTabs() {
+  const nav = document.getElementById('tabs');
+  nav.innerHTML = '';
+  for (const key of TAB_ORDER) {
+    const label = STORIES[key]?.tab ?? (key === 'compare' ? COMPARE.tab : BOARD.tab);
+    const b = el('button', { class: key === state.tab ? 'active' : '', text: label });
+    b.onclick = () => { stop(); state.tab = key; state.step = 0; render(); };
+    nav.appendChild(b);
+  }
+}
+
+function boundary(node, tx, ty) {
+  const [hw, hh] = SIZE[node.kind];
+  const dx = tx - node.x, dy = ty - node.y;
+  if (dx === 0 && dy === 0) return [node.x, node.y];
+  const t = Math.min(dx !== 0 ? hw / Math.abs(dx) : Infinity, dy !== 0 ? hh / Math.abs(dy) : Infinity);
+  return [node.x + dx * t, node.y + dy * t];
+}
+
+function drawNode(n) {
+  const g = el('g', { class: 'node', id: 'node-' + n.id });
+  if (n.kind === 'person') {
+    g.appendChild(el('circle', { cx: n.x, cy: n.y - 24, r: 11, fill: '#fff', stroke: '#0f172a', 'stroke-width': 2 }));
+    g.appendChild(el('path', { d: `M${n.x - 18} ${n.y + 14} Q${n.x} ${n.y - 22} ${n.x + 18} ${n.y + 14} Z`, fill: '#e2e8f0', stroke: '#0f172a', 'stroke-width': 2 }));
+    g.appendChild(el('text', { x: n.x, y: n.y + 34, 'text-anchor': 'middle', 'font-weight': 700, text: n.label }));
+    return g;
+  }
+  const [hw, hh] = SIZE[n.kind];
+  if (n.kind === 'object') {
+    const f = 12;
+    g.appendChild(el('path', { d: `M${n.x - hw} ${n.y - hh} H${n.x + hw - f} L${n.x + hw} ${n.y - hh + f} V${n.y + hh} H${n.x - hw} Z`, fill: '#fefce8', stroke: '#a16207', 'stroke-width': 1.5 }));
+    g.appendChild(el('path', { d: `M${n.x + hw - f} ${n.y - hh} V${n.y - hh + f} H${n.x + hw}`, fill: 'none', stroke: '#a16207', 'stroke-width': 1.2 }));
+  } else {
+    g.appendChild(el('rect', { x: n.x - hw, y: n.y - hh, width: hw * 2, height: hh * 2, rx: n.kind === 'agent' ? 18 : 8, fill: n.kind === 'agent' ? '#ede9fe' : '#e0f2fe', stroke: n.kind === 'agent' ? '#6d28d9' : '#0369a1', 'stroke-width': 1.5 }));
+  }
+  g.appendChild(el('text', { x: n.x, y: n.sub ? n.y - 2 : n.y + 4, 'text-anchor': 'middle', 'font-weight': 700, text: n.label }));
+  if (n.sub) g.appendChild(el('text', { class: 'sub', x: n.x, y: n.y + 14, 'text-anchor': 'middle', text: n.sub }));
+  return g;
+}
+
+function curve(story, s, i) {
+  const a = story.nodes.find(n => n.id === s.from), b = story.nodes.find(n => n.id === s.to);
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+  const bend = s.bend ?? 0;
+  const cx = mx + nx * bend, cy = my + ny * bend;
+  const [x1, y1] = boundary(a, cx, cy);
+  const [x2, y2] = boundary(b, cx, cy);
+  const bx = 0.25 * x1 + 0.5 * cx + 0.25 * x2, by = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+  return { d: `M${x1} ${y1} Q${cx} ${cy} ${x2} ${y2}`, bx, by };
+}
+
+function renderStory(key) {
+  const story = STORIES[key];
+  const main = document.getElementById('main');
+  main.innerHTML = '';
+  main.appendChild(el('div', { class: 'story-head' }, [el('h2', { text: story.title }), el('p', { text: story.intro })]));
+
+  const svg = el('svg', { viewBox: `0 0 ${story.view[0]} ${story.view[1]}`, role: 'img', 'aria-label': story.title });
+  const defs = el('defs');
+  for (const [k, t] of Object.entries(TONES)) {
+    defs.appendChild(el('marker', { id: 'arrow-' + k, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
+      [el('path', { d: 'M0 0 L10 5 L0 10 z', fill: t.color })]));
+  }
+  svg.appendChild(defs);
+  const arrows = el('g'), nodes = el('g'), bubbles = el('g');
+  svg.append(arrows, nodes, bubbles);
+  story.nodes.forEach(n => nodes.appendChild(drawNode(n)));
+  story.steps.forEach((s, i) => {
+    const c = curve(story, s, i);
+    const color = TONES[s.tone].color;
+    const g = el('g', { class: 'arrow', id: 'arrow-' + i });
+    g.appendChild(el('path', { class: 'line', d: c.d, fill: 'none', stroke: color, 'stroke-width': 2.5, 'marker-end': `url(#arrow-${s.tone})`, 'stroke-dasharray': s.tone === 'future' ? '6 5' : null }));
+    g.appendChild(el('title', { text: `${i + 1}. ${s.text.replace(/<[^>]+>/g, '')}` }));
+    arrows.appendChild(g);
+    const bub = el('g', { class: 'bubble', id: 'bubble-' + i, style: 'cursor:pointer' });
+    bub.appendChild(el('circle', { cx: c.bx, cy: c.by, r: 12, fill: color, stroke: '#fff', 'stroke-width': 2 }));
+    bub.appendChild(el('text', { x: c.bx, y: c.by + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 12, 'font-weight': 700, text: String(i + 1) }));
+    bub.appendChild(el('text', { class: 'shortlabel', id: 'short-' + i, x: c.bx, y: c.by - 18, 'text-anchor': 'middle', fill: color, text: s.short }));
+    bub.onclick = () => { stop(); state.step = i; update(); };
+    bubbles.appendChild(bub);
+  });
+
+  const legend = el('div', { class: 'legend' }, Object.values(TONES).map(t =>
+    el('span', {}, [el('i', { style: `border-color:${t.color}` }), document.createTextNode(t.label)])));
+
+  const controls = el('div', { class: 'controls' });
+  const btn = (label, fn) => { const b = el('button', { text: label }); b.onclick = fn; return b; };
+  controls.append(
+    btn('⏮ Start', () => { stop(); state.step = 0; update(); }),
+    btn('◀ Back', () => { stop(); state.step = Math.max(0, state.step - 1); update(); }),
+    btn('▶ Next', () => { stop(); state.step = Math.min(story.steps.length - 1, state.step + 1); update(); }),
+    btn('⏯ Play', () => state.timer ? stop() : play()),
+    btn('Show all', () => { stop(); state.step = story.steps.length - 1; update(true); }),
+  );
+  const speed = el('select');
+  [['Slow', 4000], ['Normal', 2600], ['Fast', 1400]].forEach(([l, v]) => {
+    const o = el('option', { value: v, text: l }); if (v === state.speed) o.selected = true; speed.appendChild(o);
+  });
+  speed.onchange = () => { state.speed = +speed.value; if (state.timer) { stop(); play(); } };
+  controls.append(el('label', {}, [document.createTextNode('Speed'), speed]), el('span', { class: 'counter', id: 'counter' }));
+
+  const narration = el('div', { class: 'narration', id: 'narration' });
+  const left = el('div', {}, [el('div', { class: 'canvas' }, [svg, legend, controls]), narration]);
+  (story.notes || []).forEach(n => left.appendChild(el('div', { class: 'note ' + n.cls, html: n.html })));
+
+  const list = el('ol');
+  story.steps.forEach((s, i) => {
+    const li = el('li', { id: 'li-' + i }, [
+      el('span', { class: 'n', style: `background:${TONES[s.tone].color}`, text: String(i + 1) }),
+      el('div', {}, [el('div', { class: 'phase', text: s.phase }), el('div', { html: s.text })]),
+    ]);
+    li.onclick = () => { stop(); state.step = i; update(); };
+    list.appendChild(li);
+  });
+  const right = el('div', { class: 'steps' }, [list]);
+  main.appendChild(el('div', { class: 'layout' }, [left, right]));
+  update();
+}
+
+function update() {
+  const story = STORIES[state.tab];
+  const involved = new Set();
+  story.steps.forEach((s, i) => {
+    const a = document.getElementById('arrow-' + i), b = document.getElementById('bubble-' + i), li = document.getElementById('li-' + i);
+    const short = document.getElementById('short-' + i);
+    const shown = i <= state.step, current = i === state.step;
+    a.style.opacity = shown ? (current ? 1 : 0.45) : 0;
+    b.style.opacity = shown ? 1 : 0;
+    a.classList.toggle('active', current); b.classList.toggle('active', current);
+    a.querySelector('path').setAttribute('stroke-width', current ? 4 : 2.5);
+    short.style.opacity = current ? 1 : 0;
+    li.className = current ? 'current' : (shown ? 'done' : '');
+    if (shown) { involved.add(s.from); involved.add(s.to); }
+  });
+  story.nodes.forEach(n => { document.getElementById('node-' + n.id).style.opacity = involved.has(n.id) ? 1 : 0.25; });
+  const s = story.steps[state.step];
+  const tone = TONES[s.tone];
+  const nar = document.getElementById('narration');
+  nar.style.borderLeftColor = tone.color;
+  nar.innerHTML = `<div class="meta"><span class="chip" style="color:${tone.color}">Step ${state.step + 1} of ${story.steps.length}</span><span class="chip" style="color:#64748b">${s.phase}</span><span class="chip" style="color:${tone.color}">${tone.label}</span></div>
+    <div class="sentence">${s.text}</div><div class="detail">${s.detail || ''}</div>`;
+  document.getElementById('counter').textContent = `${state.step + 1} / ${story.steps.length}`;
+  document.getElementById('li-' + state.step).scrollIntoView({ block: 'nearest' });
+}
+
+function play() {
+  const story = STORIES[state.tab];
+  if (state.step >= story.steps.length - 1) state.step = -1;
+  const tick = () => {
+    if (state.step >= story.steps.length - 1) return stop();
+    state.step++; update();
+  };
+  tick();
+  state.timer = setInterval(tick, state.speed);
+}
+function stop() { if (state.timer) clearInterval(state.timer); state.timer = null; }
+
+function renderTable(model, headers, rowFn) {
+  const main = document.getElementById('main');
+  main.innerHTML = '';
+  const table = el('table');
+  table.appendChild(el('tr', {}, headers.map(h => el('th', { html: h }))));
+  model.rows.forEach(r => table.appendChild(el('tr', {}, rowFn(r).map(c => el('td', { html: c })))));
+  return { main, table };
+}
+
+function renderCompare() {
+  const { main, table } = renderTable(COMPARE, COMPARE.headers, r => r);
+  main.append(el('div', { class: 'story-head' }, [el('h2', { text: COMPARE.title }), el('p', { text: COMPARE.intro || '' })]), table);
+}
+
+function renderBoard() {
+  const label = { keep: 'Keep', discard: 'Discard', decide: 'Decide', change: 'Change' };
+  const { main, table } = renderTable(BOARD, BOARD.headers,
+    r => [r[0], r[1], `<span class="tag ${r[2]}">${label[r[2]]}</span>`, r[3]]);
+  main.append(el('div', { class: 'story-head' }, [el('h2', { text: BOARD.title }), el('p', { text: BOARD.intro || '' })]), table);
+}
+
+function render() {
+  renderTabs();
+  if (state.tab === 'compare') return renderCompare();
+  if (state.tab === 'board') return renderBoard();
+  renderStory(state.tab);
+}
+
+document.addEventListener('keydown', e => {
+  const story = STORIES[state.tab];
+  if (!story) return;
+  if (e.key === 'ArrowRight') { stop(); state.step = Math.min(story.steps.length - 1, state.step + 1); update(); }
+  if (e.key === 'ArrowLeft') { stop(); state.step = Math.max(0, state.step - 1); update(); }
+  if (e.key === ' ') { e.preventDefault(); state.timer ? stop() : play(); }
+});
+
+document.title = MODEL.title.replace(/<[^>]+>/g, '');
+document.getElementById('title').innerHTML = MODEL.title;
+document.getElementById('subtitle').innerHTML = MODEL.subtitle || '';
+render();
+</script>
+</body>
+</html>

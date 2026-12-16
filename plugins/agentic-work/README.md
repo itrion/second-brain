@@ -1,0 +1,64 @@
+# Agentic Work — iteration one
+
+Text-first work items (inbox + mission folders in Markdown) with a live index of agent sessions across Claude, Codex and Copilot. A single-writer service lets agents update work items without ever clashing with what you're typing.
+
+Background: [discovery](../../documents%20and%20templates/AI/workspace-system/agentic-work-system-discovery.md) · [spike findings](../agentic-work-spike/findings.md).
+
+## What's in iteration one
+
+| Piece | What it does |
+|---|---|
+| `service/core.mjs` | Work-item format: `inbox.md` lines (`- STATE [#P] Title :tags:`) and `missions/<id>/mission.md` (frontmatter + `## Subtasks` + `## Progress`). Minimal edits per operation. |
+| `service/sessions.mjs` | Read-only session index over `~/.codex/sessions`, `~/.claude/projects`, `~/.copilot/session-state` and the hook log. Derives `running / needs-approval / needs-input / needs-review / idle / offline` and Jira keys. |
+| `service/store.mjs` + `server.mjs` | The **only writer**. An open file is changed through its editor buffer (versioned, retried if you typed meanwhile, saved only if it was clean). A closed file is written atomically. Every change goes to `<root>/.changes.jsonl` with its actor. One service per root on a Unix socket; LSP-framed JSON-RPC. |
+| `service/mcp.mjs` | MCP server for agents: `work_list`, `work_get`, `work_find_for_session`, `work_link_session`, `work_progress`, `work_set_state`, `work_add_subtask`, `work_check_subtask`, `work_write_note`, `work_capture`. |
+| `extension/` | VS Code client: org-agenda-style **outline** buffer with single-key commands, **board** webview, status-bar attention badge, mission-file shortcuts. Plain JS, no build, no dependencies. |
+
+Work-item **state** (GTD keywords) and **session status** are separate. Attention comes from session status. A mission shows `⚑n` when n of its sessions are waiting on you, without changing its state.
+
+## Keys
+
+Outline (`Ctrl+C A`): layout is `▸ ↑ Title`: fold mark, priority (↑ high, – medium, ↓ low, blank none), title. An open mission lists **Sessions** first, then **Subtasks**; a session linked to a subtask sits under that subtask.
+
+Single keys: `↑/↓` move · `TAB` open/close the mission, subtask or section under the cursor · `S-TAB` cycle all (folded → missions → missions and subtasks) · `RET` open (mission file, session detail; DONE/WONT missions too) · `c` capture · `N` new mission · `x` archive session · `u` unarchive / unlink · `U` other sessions · `Z` archived · `D` DONE/WONT · `P` promote · `X` delete (mission folder moves to `.trash/`) · `t` state (fast keys `i n p f b l s d w`) · `Shift+←/→` cycle state · `Shift+↑/↓` priority · `p` progress · `s` subtask · `a` ack · `l` link (on a subtask line: link a session to that subtask; on a session inside a mission: move it to a subtask) · `r` resume · `b` board · `g` refresh · `?` help.
+
+**NEEDS YOU.** Oldest first, so new sessions land at the end. A mission's sessions share one line ("8 review · 1 answer"; `TAB` opens it, `a` acknowledges them all); after 5 lines the rest wait behind "N more". `RET` on a session opens it in its own app: Codex (`codex://threads/<id>`), Claude desktop (`claude://resume?session=<id>`), or the Copilot chat sessions view; `i` shows details. While the outline is on screen, updates that only change words apply at once; ones that add or remove lines wait, the header shows `↻ N new · g to show`, and `g` (or any action of yours) applies them. Codex sessions carry the thread names the Codex app shows.
+
+**Links.** A line ending in `↗ N` has N links: PRs, GitHub issues, Jira issues, Teams messages, notes in the mission folder, other pages. Hover the marker for a card with VS Code's icons, Cmd+click it, or press `Ctrl+C o` for a menu (↑ ↓, Enter). Links are read from the mission file without guessing: a URL on a subtask line or indented under it belongs to that subtask; URLs in the mission description and the `jira:` field belong to the mission; Jira keys in text link through `agenticWork.jiraUrl`. `#3021` on its own is plain text. Agents add links with `aw ref <mission> <url> [--subtask "<text>"]` or `aw subtask <mission> "<text>" --url <url>`.
+
+`Ctrl+C` is a which-key style prefix everywhere except the terminal. Press a second key quickly and it runs; pause (`agenticWork.whichKeyDelay`, default 600 ms) and a menu shows the keys for where you are. Outline: `n`/`p` next/previous heading, `u` parent, `s` sort (inside each section), `f` filter (needs you, high priority, state, tag, text; `x` clears), `t` state, `,` priority, `C-c` tick subtask, `l` link, `d` delete. Mission file: `p` progress, `s` subtask, `t`/`C-t` state, `,` priority, `C-c` toggle checkbox. Anywhere: `a` outline, `c` capture, `?` help. The installer sets `terminal.integrated.allowChords: false` so the terminal keeps Ctrl+C.
+
+## Install
+
+```bash
+bash install.sh "<work-root>"   # e.g. the notepad workspace's work/ folder
+bash install.sh --remove
+```
+
+This symlinks the extension into `~/.vscode/extensions`, installs the `aw` CLI at `~/.local/bin/aw` (default root in `~/.config/agentic-work/root`), registers the MCP server for Codex (`~/.codex/config.toml`) and VS Code/Copilot (user `mcp.json`), and tries Claude (`claude mcp add --scope user`). It appends a marked, removable instruction block to `~/.codex/AGENTS.md` and `~/.copilot/copilot-instructions.md` (MCP tools) and to `~/.claude/CLAUDE.md` (MCP tools if registration worked, otherwise the `aw` CLI — Claude Code here only allows managed MCP servers). The spike's status hooks (`../agentic-work-spike/hooks/install.sh`) feed the hook log that the index reads.
+
+## `aw` CLI
+
+Same tools as the MCP server (`service/tools.mjs` is shared), for agents that can't load MCP and for scripts. The caller's session is detected from `CLAUDE_CODE_SESSION_ID` / `CODEX_THREAD_ID` / `COPILOT_SESSION_ID`, so changes are attributed (`claude:34ed69b3`).
+
+```
+aw list | get <m> | find [sid] | link <m> [--subtask <text>] | progress <m> <text> | state <m> <STATE> [why]
+aw subtask <m> <text> [--url <u>] | ref <m> <url> [--subtask <t>] | check <m> <text> [--undo] | note <m> <name.md> [file|stdin] | capture [-p A] <text>
+```
+
+## Tests
+
+```bash
+node --test --test-timeout=60000 test/*.test.mjs   # model, session index, service, MCP
+bash test/run-vscode-e2e.sh                          # isolated VS Code instance, real MCP agent
+```
+
+For iterating on the UI, `bash test/dev-vscode.sh` opens a test VS Code (window title "AW DEV") that stays open: its own profile, a sandbox copy of the work root in `/tmp/aw-dev/root`, real session stores read-only (archiving never reaches real Codex threads). It reloads itself whenever extension or service code changes and writes the rendered outline to `/tmp/aw-dev/outline.txt`. `--reset` takes a fresh copy of the work root; `--stop` closes it.
+
+## Not in iteration one (next)
+
+- **Chat panel in the system** for hosted sessions: Codex on the shared daemon (live two-way) and Claude over stream-json (turn-based handoff). Both protocols are proven in the spike.
+- **Start a session from a mission**, with its context.
+- Copilot: reply into an existing VS Code chat (needs the command-argument check from the spike).
+- Emacs client via eglot (the service already speaks LSP framing; it needs a small stdio↔socket bridge).
+- Attention notifications beyond VS Code (desktop or phone).

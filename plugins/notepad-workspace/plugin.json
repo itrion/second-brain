@@ -1,0 +1,35 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "notepad-workspace",
+  "version": "0.2.1",
+  "description": "Personal engineering operating-system skills for planning, communication, investigations, and workspace evolution.",
+  "keywords": [
+    "engineering",
+    "planning",
+    "communication",
+    "personal-workspace",
+    "skills",
+    "codex",
+    "copilot"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Notepad Workspace",
+        "shortDescription": "Johan's personal engineering workflow skills.",
+        "longDescription": "Reusable Codex workflows for explaining work, communicating with the team, querying logs, managing workspaces, and evolving Johan's private engineering operating system.",
+        "developerName": "Johan",
+        "category": "Productivity",
+        "capabilities": [
+          "Interactive",
+          "Write"
+        ],
+        "defaultPrompt": [
+          "Use my-explain to explain this work in plain language.",
+          "Use tell-my-team to draft a team-ready update.",
+          "Use evolve-workspace-system to improve the notepad workspace."
+        ]
+      }
+    }
+  }
+}

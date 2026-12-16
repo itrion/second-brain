@@ -1,0 +1,146 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const o = require("../extension/outline.js");
+const now = Date.parse("2026-12-15T12:00:00Z");
+const S = (id, status, title, subtask) => ({ provider: "codex", id, title, status, archived: false, subtask: subtask || null, lastActivity: now - 3600000 });
+
+function snap() {
+  return {
+    missions: [
+      { id: "aws", title: "Agentic work system", state: "INPROGRESS", order: 10, tags: ["tools"], jira: [], created: "2026-12-11", lastActivity: now - 60000,
+        subtasks: { done: 1, total: 2 }, subtaskList: [{ text: "Iteration one", done: true }, { text: "Chat panel", done: false, links: [{ kind: "pr", url: "https://github.com/o/r/pull/1", repo: "o/r", number: "1" }] }], links: [{ kind: "jira", key: "ABC-9" }],
+        sessions: [S("s1", "needs-input", "Review install script"), S("s2", "running", "Outline folding", "Chat panel")] },
+      { id: "pay", title: "Markdown json blocks", state: "INPROGRESS", order: 20, tags: [], jira: ["ABC-417405"], created: "2026-12-14", lastActivity: 0,
+        subtasks: { done: 0, total: 0 }, subtaskList: [], sessions: [S("s5", "unread", "Renderer spike")] },
+      { id: "old", title: "Install tools", state: "DONE", order: 5, tags: [], jira: [], created: "2026-12-01",
+        subtasks: { done: 1, total: 1 }, subtaskList: [{ text: "Hooks", done: true }], sessions: [S("s4", "offline", "Install and verify")] },
+    ],
+    inbox: [{ key: "i1", line: 2, title: "Call Alex", state: "NEXT", jira: [], tags: [] }],
+    sessions: [
+      { ...S("s1", "needs-input", "Review install script"), missions: ["aws"] },
+      { ...S("s5", "unread", "Renderer spike"), missions: ["pay"] },
+      { ...S("s2", "running", "Outline folding"), missions: ["aws"] },
+      { ...S("s4", "offline", "Install and verify"), missions: ["old"] },
+      { provider: "copilot", id: "s3", title: "Other chat", status: "idle", missions: [], suggested: [], lastActivity: now - 7200000 },
+    ],
+    attention: [{ id: "s1" }],
+    hidden: { helper: 0, test: 0 },
+  };
+}
+const lineOf = (r, pred) => r.refs.findIndex((x) => x && pred(x));
+
+test("outline: no priority; titles line up; unread dot; folded by default", () => {
+  const r = o.render(snap(), { now });
+  const lines = r.text.split("\n");
+  const aws = lines[lineOf(r, (x) => x.head && x.id === "aws")];
+  const pay = lines[lineOf(r, (x) => x.head && x.id === "pay")];
+  const inbox = lines[lineOf(r, (x) => x.kind === "inbox")];
+  assert.match(aws, /^▸ Agentic work system/);
+  assert.match(pay, /^▸ Markdown json blocks/);
+  assert.match(inbox, /^- Call Alex/);
+  assert.match(pay, /  ●$/, "a mission with an unread session ends in a dot (no count)");
+  assert.doesNotMatch(aws, /●/);
+  assert.equal(aws.indexOf("Agentic"), pay.indexOf("Markdown"));
+  assert.match(aws, /1 needs you {2}↗ 1$/);
+  assert.ok(!r.text.includes("Sessions"));
+  assert.match(r.text, /▸ DONE \/ WONT \(1\)/);
+  assert.ok(!r.text.includes("Install tools"));
+});
+
+test("outline: an open mission shows Sessions before Subtasks; a subtask's session sits under it", () => {
+  const k = o.subKey("aws", "Chat panel");
+  let r = o.render(snap(), { now, open: new Map([["aws", true]]) });
+  const lines = r.text.split("\n");
+  const sess = lines.findIndex((l) => /^ {4}Sessions$/.test(l));
+  const subs = lines.findIndex((l) => /^ {4}Subtasks$/.test(l));
+  assert.ok(sess > 0 && subs > sess, "Sessions before Subtasks");
+  assert.match(lines[sess + 1], /^ {6}answer +Review install script/);
+  assert.ok(!lines.slice(sess, subs).some((l) => l.includes("Outline folding")), "subtask session is not at mission level");
+  assert.match(lines[lineOf(r, (x) => x.subText === "Chat panel")], /^ {4}▸ \[ \] Chat panel {2}· 1 session {2}↗ 1$/);
+  r = o.render(snap(), { now, open: new Map([["aws", true]]), subOpen: new Map([[k, true]]) });
+  const i = lineOf(r, (x) => x.parentSub === "Chat panel");
+  assert.match(r.text.split("\n")[i], /^ {10}running +Outline folding/);
+  // A blank line closes an open mission, so the next one never looks nested.
+  assert.equal(r.text.split("\n")[lineOf(r, (x) => x.head && x.id === "pay") - 1], "");
+});
+
+test("outline: Ctrl+C n/p/u targets — headings, parents, DONE missions", () => {
+  const r = o.render(snap(), { now, open: new Map([["aws", true], ["old", true]]), subOpen: new Map([[o.subKey("aws", "Chat panel"), true]]), showDone: true });
+  const subSess = lineOf(r, (x) => x.parentSub === "Chat panel");
+  const sub = lineOf(r, (x) => x.subText === "Chat panel");
+  const aws = lineOf(r, (x) => x.head && x.id === "aws");
+  const pay = lineOf(r, (x) => x.head && x.id === "pay");
+  assert.equal(o.parentIndex(r.refs, subSess), sub);
+  assert.equal(o.parentIndex(r.refs, sub), aws);
+  assert.equal(o.nextHeading(r.refs, subSess, 1), pay);
+  assert.equal(o.nextHeading(r.refs, pay, -1), aws);
+  // Closed missions open like the others and their parent is the DONE / WONT line.
+  const old = lineOf(r, (x) => x.head && x.id === "old");
+  assert.match(r.text.split("\n")[old], /DONE {2}Install tools/);
+  assert.ok(r.text.includes("Install and verify"));
+  assert.equal(o.parentIndex(r.refs, old), lineOf(r, (x) => x.kind === "toggle" && x.which === "done"));
+});
+
+test("outline: hand-set order inside each section; filters narrow items and show in the header", () => {
+  let r = o.render(snap(), { now });
+  assert.ok(lineOf(r, (x) => x.head && x.id === "aws") < lineOf(r, (x) => x.head && x.id === "pay"));
+  const s = snap(); s.missions[0].order = 30;
+  r = o.render(s, { now });
+  assert.ok(lineOf(r, (x) => x.head && x.id === "pay") < lineOf(r, (x) => x.head && x.id === "aws"), "lower order goes first");
+  assert.match(r.text, /INPROGRESS \(2\)/);
+  r = o.render(snap(), { now, filter: { kind: "text", value: "json" } });
+  assert.match(r.text.split("\n")[0], /filter: "json"/);
+  assert.ok(r.text.includes("Markdown json blocks") && !r.text.includes("Agentic work system"));
+  r = o.render(snap(), { now, filter: { kind: "needs" } });
+  assert.ok(r.text.includes("Agentic work system") && !r.text.includes("Markdown json blocks") && !r.text.includes("Call Alex"));
+  assert.match(r.text, /NEEDS YOU \(1\)/);
+  r = o.render(snap(), { now, filter: { kind: "tag", value: "tools" } });
+  assert.ok(r.text.includes("Agentic work system") && !r.text.includes("Markdown json"));
+});
+
+test("outline: a BLOCKED mission shows why under its title, even folded", () => {
+  const s = snap();
+  Object.assign(s.missions[1], { state: "BLOCKED", blockedBy: { text: "waiting on DNS fix", actor: "codex:01a2", at: "2026-12-15 10:00" } });
+  const r = o.render(s, { now });
+  const head = lineOf(r, (x) => x.head && x.id === "pay");
+  const lines = r.text.split("\n");
+  assert.match(lines[head - 1], /^BLOCKED \(1\)$/);
+  assert.match(lines[head + 1], /^ {4}blocked by: waiting on DNS fix {3}· codex:01a2 · 2026-12-15 10:00$/);
+  assert.equal(o.parentIndex(r.refs, head + 1), head);
+});
+
+test("outline: a line with links ends in a quiet ↗ N marker that knows its links", () => {
+  const r = o.render(snap(), { now, open: new Map([["aws", true]]) });
+  const head = lineOf(r, (x) => x.head && x.id === "aws");
+  const sub = lineOf(r, (x) => x.subText === "Chat panel");
+  const lines = r.text.split("\n");
+  assert.match(lines[head], /1 needs you {2}↗ 1$/);
+  assert.match(lines[lineOf(r, (x) => x.head && x.id === "aws")], /1 needs you/);
+  assert.match(lines[sub], /Chat panel.*↗ 1$/);
+  assert.equal(lines[sub].slice(r.refs[sub].linkCol), "↗ 1");
+  assert.equal(r.refs[sub].links[0].kind, "pr");
+  assert.equal(lineOf(r, (x) => x.subText === "Iteration one" && x.links), -1);
+});
+
+test("NEEDS YOU: grouped by mission in outline order, loose sessions last, capped with 'N more'", () => {
+  const s = snap();
+  const many = Array.from({ length: 4 }, (_, i) => ({ ...S(`m${i}`, i === 0 ? "needs-approval" : "needs-input", `PR ${i}`), missions: ["aws"], since: now - (50 - i) * 60000 }));
+  const loose = Array.from({ length: 6 }, (_, i) => ({ provider: "codex", id: `u${i}`, title: `Loose ${i}`, status: "needs-input", missions: [], suggested: [], since: now - (60 - i) * 60000 }));
+  s.sessions = [...s.sessions.filter((x) => x.id !== "s1"), ...many, ...loose];
+  s.attention = [...many, ...loose].map((x) => ({ id: x.id }));
+  let r = o.render(s, { now });
+  const lines = r.text.split("\n");
+  const g = lineOf(r, (x) => x.kind === "attn-group");
+  assert.match(lines[g], /^ {2}▸ Agentic work system +1 approve · 3 answer$/);
+  assert.equal(g, 3, "the mission group comes before older loose sessions");
+  assert.match(lines[lineOf(r, (x) => x.kind === "toggle" && x.which === "attn")], /▸ 2 more/);
+  assert.equal(r.refs.filter((x) => x && x.queue).length, 4, "1 group + 4 loose = 5 lines");
+  r = o.render(s, { now, attnOpen: new Map([["aws", true]]), showAllAttention: true });
+  const child = lineOf(r, (x) => x.queue && x.group === "aws");
+  assert.equal(o.parentIndex(r.refs, child), lineOf(r, (x) => x.kind === "attn-group"));
+  assert.equal(r.refs.filter((x) => x && x.queue && !x.group).length, 6);
+  assert.match(o.render(s, { now, pending: 3 }).text.split("\n")[0], /↻ 3 new · g to show/);
+});

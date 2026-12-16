@@ -1,0 +1,499 @@
+{
+  "name": "agentic-work",
+  "displayName": "Agentic Work",
+  "description": "Text-first work items with live agent sessions (Claude, Codex, Copilot).",
+  "version": "0.1.0",
+  "publisher": "local",
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "agenticWork.openOutline",
+        "title": "Open outline",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.refresh",
+        "title": "Refresh",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.help",
+        "title": "Keys help",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.toggleDone",
+        "title": "Show/hide DONE",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.board",
+        "title": "Open board",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.open",
+        "title": "Open item",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.capture",
+        "title": "Capture to inbox",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.newMission",
+        "title": "New mission",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.promote",
+        "title": "Promote inbox item to mission",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.setState",
+        "title": "Set state",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.stateNext",
+        "title": "Next state",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.statePrev",
+        "title": "Previous state",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.progress",
+        "title": "Add progress line",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.subtask",
+        "title": "Add subtask",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.ack",
+        "title": "Acknowledge session",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.link",
+        "title": "Link session",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.unlink",
+        "title": "Unlink session (or unarchive an archived one)",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.resume",
+        "title": "Resume session in original client",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.toggleCheckbox",
+        "title": "Toggle checkbox",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.delete",
+        "title": "Delete mission or inbox item",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.cycleFold",
+        "title": "Fold / unfold mission",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.cycleFoldAll",
+        "title": "Cycle visibility of all missions",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.archive",
+        "title": "Archive session",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.toggleOthers",
+        "title": "Show / hide other sessions",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.toggleArchived",
+        "title": "Show / hide archived sessions",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.headingNext",
+        "title": "Next heading",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.headingPrev",
+        "title": "Previous heading",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.headingParent",
+        "title": "Parent heading",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.filterMenu",
+        "title": "Filter outline…",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.prefix",
+        "title": "Ctrl+C menu",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.openLinks",
+        "title": "Open a link on this line",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.detail",
+        "title": "Session details",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.moveUp",
+        "title": "Move up",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.moveDown",
+        "title": "Move down",
+        "category": "Agentic Work"
+      }
+    ],
+    "languages": [
+      {
+        "id": "agentic-outline",
+        "extensions": [
+          ".agentic-outline"
+        ],
+        "aliases": [
+          "Agentic Outline"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "agentic-outline",
+        "scopeName": "source.agentic-outline",
+        "path": "./syntaxes/outline.tmLanguage.json"
+      }
+    ],
+    "keybindings": [
+      {
+        "key": "ctrl+c",
+        "command": "agenticWork.prefix",
+        "when": "!terminalFocus && !agenticWork.prefix && !agenticWork.menu"
+      },
+      {
+        "key": "ctrl+c",
+        "command": "agenticWork.chord",
+        "args": "ctrl+c",
+        "when": "agenticWork.prefix || agenticWork.menu"
+      },
+      {
+        "key": "ctrl+t",
+        "command": "agenticWork.chord",
+        "args": "ctrl+t",
+        "when": "agenticWork.prefix || agenticWork.menu"
+      },
+      {
+        "key": "o",
+        "command": "agenticWork.chord",
+        "args": "o",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "n",
+        "command": "agenticWork.chord",
+        "args": "n",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "p",
+        "command": "agenticWork.chord",
+        "args": "p",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "u",
+        "command": "agenticWork.chord",
+        "args": "u",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "s",
+        "command": "agenticWork.chord",
+        "args": "s",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "f",
+        "command": "agenticWork.chord",
+        "args": "f",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "t",
+        "command": "agenticWork.chord",
+        "args": "t",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "l",
+        "command": "agenticWork.chord",
+        "args": "l",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "d",
+        "command": "agenticWork.chord",
+        "args": "d",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "a",
+        "command": "agenticWork.chord",
+        "args": "a",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "c",
+        "command": "agenticWork.chord",
+        "args": "c",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "shift+/",
+        "command": "agenticWork.chord",
+        "args": "?",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "escape",
+        "command": "agenticWork.chord",
+        "args": "escape",
+        "when": "agenticWork.prefix"
+      },
+      {
+        "key": "enter",
+        "command": "agenticWork.open",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "c",
+        "command": "agenticWork.capture",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+n",
+        "command": "agenticWork.newMission",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+p",
+        "command": "agenticWork.promote",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "t",
+        "command": "agenticWork.setState",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+right",
+        "command": "agenticWork.stateNext",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+left",
+        "command": "agenticWork.statePrev",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+up",
+        "command": "agenticWork.moveUp",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "alt+up",
+        "command": "agenticWork.moveUp",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+down",
+        "command": "agenticWork.moveDown",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "alt+down",
+        "command": "agenticWork.moveDown",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "p",
+        "command": "agenticWork.progress",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "s",
+        "command": "agenticWork.subtask",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "a",
+        "command": "agenticWork.ack",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "l",
+        "command": "agenticWork.link",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "u",
+        "command": "agenticWork.unlink",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "r",
+        "command": "agenticWork.resume",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+d",
+        "command": "agenticWork.toggleDone",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "b",
+        "command": "agenticWork.board",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "g",
+        "command": "agenticWork.refresh",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+/",
+        "command": "agenticWork.help",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "a",
+        "command": "agenticWork.ack",
+        "when": "editorTextFocus && resourceScheme == agentic-work && editorLangId == markdown"
+      },
+      {
+        "key": "l",
+        "command": "agenticWork.link",
+        "when": "editorTextFocus && resourceScheme == agentic-work && editorLangId == markdown"
+      },
+      {
+        "key": "r",
+        "command": "agenticWork.resume",
+        "when": "editorTextFocus && resourceScheme == agentic-work && editorLangId == markdown"
+      },
+      {
+        "key": "shift+x",
+        "command": "agenticWork.delete",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "tab",
+        "command": "agenticWork.cycleFold",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+tab",
+        "command": "agenticWork.cycleFoldAll",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "x",
+        "command": "agenticWork.archive",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+u",
+        "command": "agenticWork.toggleOthers",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+z",
+        "command": "agenticWork.toggleArchived",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "i",
+        "command": "agenticWork.detail",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      }
+    ],
+    "configuration": {
+      "title": "Agentic Work",
+      "properties": {
+        "agenticWork.root": {
+          "type": "string",
+          "default": "",
+          "description": "Folder holding inbox.md and missions/. Asked for on first start if empty."
+        },
+        "agenticWork.nodePath": {
+          "type": "string",
+          "default": "",
+          "description": "Node binary for the work service. Empty = VS Code's bundled runtime."
+        },
+        "agenticWork.openOnStartup": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open the outline when VS Code starts."
+        },
+        "agenticWork.whichKeyDelay": {
+          "type": "number",
+          "default": 600,
+          "description": "Milliseconds to wait after Ctrl+C before showing the key menu. A second key pressed sooner runs without showing it."
+        },
+        "agenticWork.jiraUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Base URL for Jira keys written without a link, e.g. https://your-jira/browse/ (the key is appended)."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[agentic-outline]": {
+        "editor.colorDecorators": false,
+        "editor.links": true,
+        "editor.occurrencesHighlight": "off",
+        "editor.selectionHighlight": false,
+        "editor.unicodeHighlight.ambiguousCharacters": false,
+        "editor.unicodeHighlight.invisibleCharacters": false
+      }
+    }
+  }
+}
