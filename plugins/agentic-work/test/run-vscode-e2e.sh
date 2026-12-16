@@ -44,3 +44,4 @@ if [ -f "$W/result.json" ]; then cat "$W/result.json"; else echo "NO RESULT afte
 for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$W/profile" >/dev/null || break; sleep 1; done
 pkill -f "$W/profile" 2>/dev/null || true; sleep 2
 pkill -9 -f "$W/profile" 2>/dev/null || true
+pkill -f -- "--root $W/root" 2>/dev/null || true # the test's own work service

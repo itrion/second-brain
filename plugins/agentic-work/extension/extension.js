@@ -67,32 +67,58 @@ async function start(context) {
   out.appendLine(`connected to work service for ${root}`);
   conn.onRequest("workspace/applyEdit", applyEdit);
   conn.onNotification("work/changed", (s) => update(s));
-  conn.on("close", () => { out.appendLine("service connection closed; reconnecting"); setTimeout(() => start(context).catch(report), 1000); });
+  conn.on("close", () => { conn = undefined; out.appendLine("service connection closed; reconnecting"); keepConnected(context); });
   syncDocuments(context);
   update(await conn.request("work/snapshot", {}));
 }
 
+// Connect, and keep retrying with backoff if the service is restarting (a new build, another
+// window racing to start it). Errors are logged; only the first failure in a row pops a message.
+let connecting = null;
+function keepConnected(context, delay = 1000) {
+  if (connecting) return connecting;
+  connecting = (async () => {
+    for (let attempt = 0; ; attempt++) {
+      try { await start(context); return; } catch (e) {
+        out.appendLine(`connect failed (attempt ${attempt + 1}): ${e?.message || e}`);
+        if (attempt === 2) vscode.window.showWarningMessage("Agentic Work: the work service is not reachable yet; still retrying.");
+        await new Promise((r) => setTimeout(r, Math.min(delay * 2 ** attempt, 15000)));
+      }
+    }
+  })().finally(() => { connecting = null; });
+  return connecting;
+}
+
 const report = (e) => { out.appendLine(String(e?.stack || e)); vscode.window.showErrorMessage(`Agentic Work: ${e?.message || e}`); };
-const call = async (method, params) => { try { return await conn.request(method, params); } catch (e) { report(e); return null; } };
+const call = async (method, params) => {
+  if (!conn) {
+    // Mid-reconnect: wait a little for the connection instead of failing the command.
+    await Promise.race([connecting || Promise.resolve(), new Promise((r) => setTimeout(r, 5000))]);
+    if (!conn) { vscode.window.setStatusBarMessage("Agentic Work: reconnecting to the work service…", 3000); return null; }
+  }
+  try { return await conn.request(method, params); } catch (e) { report(e); return null; }
+};
 
 // ------------------------------------------------------------------ buffers <-> service
 const isWorkFile = (doc) => root && doc.uri.scheme === "file" && doc.uri.fsPath.startsWith(root + path.sep) && doc.uri.fsPath.endsWith(".md");
 
 function syncDocuments(context) {
-  const open = (doc) => isWorkFile(doc) && conn.notify("textDocument/didOpen", { textDocument: { uri: doc.uri.toString(), languageId: "markdown", version: doc.version, text: doc.getText() } });
+  const open = (doc) => isWorkFile(doc) && conn?.notify("textDocument/didOpen", { textDocument: { uri: doc.uri.toString(), languageId: "markdown", version: doc.version, text: doc.getText() } });
   vscode.workspace.textDocuments.forEach(open);
+  if (syncDocuments.done) return; // listeners once; each reconnect only re-announces open buffers
+  syncDocuments.done = true;
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument(open),
-    vscode.workspace.onDidChangeTextDocument((e) => isWorkFile(e.document) && e.contentChanges.length && conn.notify("textDocument/didChange", {
+    vscode.workspace.onDidChangeTextDocument((e) => isWorkFile(e.document) && e.contentChanges.length && conn?.notify("textDocument/didChange", {
       textDocument: { uri: e.document.uri.toString(), version: e.document.version }, contentChanges: [{ text: e.document.getText() }],
     })),
     vscode.workspace.onDidSaveTextDocument((doc) => {
       if (!isWorkFile(doc)) return;
       const uri = doc.uri.toString();
       const reason = agentSaves.delete(uri) ? "agent-edit" : "human";
-      conn.notify("textDocument/didSave", { textDocument: { uri }, reason });
+      conn?.notify("textDocument/didSave", { textDocument: { uri }, reason });
     }),
-    vscode.workspace.onDidCloseTextDocument((doc) => isWorkFile(doc) && conn.notify("textDocument/didClose", { textDocument: { uri: doc.uri.toString() } })),
+    vscode.workspace.onDidCloseTextDocument((doc) => isWorkFile(doc) && conn?.notify("textDocument/didClose", { textDocument: { uri: doc.uri.toString() } })),
   );
 }
 
@@ -127,6 +153,7 @@ function applyPending() {
   return true;
 }
 function update(next) {
+  if (!next) return; // no connection (reconnecting): keep the last snapshot
   snap = next;
   const visible = vscode.window.visibleTextEditors.some((x) => x.document.uri.toString() === OUTLINE_URI.toString());
   if (visible && shownSnap && Date.now() - lastUserAction > 3000 && shape(shownSnap) !== shape(next)) {
@@ -840,7 +867,7 @@ function activate(context) {
   // A key with no Ctrl+C meaning (typed into a file) cancels the pending prefix.
   context.subscriptions.push(vscode.workspace.onDidChangeTextDocument((e) => { if (prefixTimer && e.contentChanges.length && e.document.uri.scheme === "file") endPrefix(); }));
   if (DEV) devReload(context);
-  start(context).then(() => {
+  keepConnected(context).then(() => {
     setCtx();
     if (vscode.workspace.getConfiguration("agenticWork").get("openOnStartup")) openOutline();
     if (process.env.AGENTIC_WORK_SELFTEST) require("./selftest").run({ vscode, root, commands, call, board, getSnap: () => snap, getRefs: () => outlineRefs, OUTLINE_URI, serviceDir: SERVICE_DIR, getMenu: () => menuOpen }).catch(report);

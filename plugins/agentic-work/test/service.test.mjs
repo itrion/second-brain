@@ -140,7 +140,8 @@ test("service: two editors starting at once end up sharing one reachable service
   const root = fs.mkdtempSync("/tmp/aw-race-root-");
   const home = fs.mkdtempSync("/tmp/aw-race-home-");
   const [a, b] = await Promise.all([connect(root, { home, nodePath: process.execPath }), connect(root, { home, nodePath: process.execPath })]);
-  t.after(async () => { try { await a.conn.request("work/shutdown", {}); } catch {} });
+  // Shut the service down through a fresh connection (the ones above are closed by then).
+  t.after(async () => { try { const x = await connect(root, { home, spawnIfMissing: false }); await x.conn.request("work/shutdown", {}, 3000); } catch {} });
   await new Promise((r) => setTimeout(r, 800)); // let any losing service exit
   assert.ok(fs.existsSync(servicePaths(root, home).socket), "socket still there");
   const c = await connect(root, { home, nodePath: process.execPath, spawnIfMissing: false });
