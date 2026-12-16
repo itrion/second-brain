@@ -40,11 +40,18 @@ const ago = (ms, now) => {
 const pad = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s.padEnd(n); };
 const subKey = (missionId, text) => `${missionId}\u0000${text}`;
 // Lines with links end in a quiet "↗ N"; hover (or Ctrl+C o) shows them with real icons.
+// Callers pass lines already padded to their full column layout, so "↗" sits in the same column
+// whether or not the cells before it are empty. Lines without links lose the trailing spaces.
 const withLinks = (line, ref, links) => {
-  if (!links?.length) return [line, ref];
-  const base = line.trimEnd();
-  return [`${base}  ↗ ${links.length}`, { ...ref, links, linkCol: base.length + 2 }];
+  if (!links?.length) return [line.trimEnd(), ref];
+  return [`${line} ↗ ${links.length}`, { ...ref, links, linkCol: line.length + 1 }];
 };
+// Mission and inbox rows share one grid: fold mark, title, issue key, subtasks, unread dot,
+// "N need you". An empty cell keeps its width so nothing after it moves.
+const TITLE_W = 58, KEY_W = 12, SUBS_W = 6, NEED_W = 12;
+// Full grid width: subtask rows pad to it so their "↗" lines up with the missions'.
+const ROW_W = 2 + TITLE_W + 1 + KEY_W + 1 + SUBS_W + 3 + NEED_W;
+const cells = (key, subs, dot, need) => ` ${pad(key, KEY_W)} ${pad(subs, SUBS_W)} ${dot || " "} ${pad(need, NEED_W)}`;
 
 // ---------------------------------------------------------------- order & filter
 // Missions: their hand-set `order` (lower = higher up), then creation date. Inbox: file order.
@@ -117,7 +124,7 @@ function render(snap, {
     const closed = CLOSED.includes(it.state);
     const label = section === "closed" ? `${pad(it.state, 5)} ` : "";
     if (it.kind === "inbox") {
-      push(...withLinks(`${ind}- ${label}${pad(showTitle(it), 62 - label.length)} ${(it.jira || []).join(",")}`, { kind: "inbox", key: it.key, head: true, dim: closed, section }, (it.jira || []).map((key) => ({ kind: "jira", key }))));
+      push(...withLinks(`${ind}- ${label}${pad(showTitle(it), TITLE_W - label.length)}${cells((it.jira || []).join(","), "", "", "")}`, { kind: "inbox", key: it.key, head: true, dim: closed, section }, (it.jira || []).map((key) => ({ kind: "jira", key }))));
       return;
     }
     const subs = it.subtasks.total ? `${it.subtasks.done}/${it.subtasks.total}` : "";
@@ -132,8 +139,7 @@ function render(snap, {
     const hasChildren = list.length || ss.length;
     const opened = hasChildren && isOpen(it.id);
     const ref = { kind: "mission", id: it.id };
-    const marks = [need, dot].filter(Boolean).join("  ");
-    push(...withLinks(`${ind}${!hasChildren ? " " : opened ? "▾" : "▸"} ${label}${pad(showTitle(it), 58 - label.length)} ${pad((it.jira || []).join(","), 12)} ${pad(subs, 6)}${marks}`, { ...ref, head: true, dim: closed, section }, it.links));
+    push(...withLinks(`${ind}${!hasChildren ? " " : opened ? "▾" : "▸"} ${label}${pad(showTitle(it), TITLE_W - label.length)}${cells((it.jira || []).join(","), subs, dot, need)}`, { ...ref, head: true, dim: closed, section }, it.links));
     // Why it is blocked, always visible (the reason given when it moved to BLOCKED).
     if (it.state === "BLOCKED" && it.blockedBy) push(`${ind}    blocked by: ${it.blockedBy.text}   · ${it.blockedBy.actor} · ${it.blockedBy.at}`, { ...ref, blocked: true });
     if (!opened) return;
@@ -148,7 +154,7 @@ function render(snap, {
         const k = subKey(it.id, t.text);
         const so = mine.length && isSubOpen(k);
         const hint = mine.length && !so ? `  · ${mine.length} session${mine.length > 1 ? "s" : ""}` : "";
-        push(...withLinks(`${ind}    ${!mine.length ? " " : so ? "▾" : "▸"} [${t.done ? "x" : " "}] ${t.text}${hint}`, { ...ref, sub: i, subText: t.text, subDone: t.done, dim: t.done, subSessions: mine.length }, t.links));
+        push(...withLinks(`${ind}    ${!mine.length ? " " : so ? "▾" : "▸"} [${t.done ? "x" : " "}] ${t.text}${hint}`.padEnd(ROW_W), { ...ref, sub: i, subText: t.text, subDone: t.done, dim: t.done, subSessions: mine.length }, t.links));
         if (so) mine.forEach((x) => sessLine(x, `${ind}          `, 40, { kind: "session", id: x.id, provider: x.provider, parent: it.id, parentSub: t.text }));
       });
     }
@@ -186,7 +192,7 @@ function render(snap, {
   groups.sort((a, b) => (a.mid ? pos.get(a.mid) ?? 1e6 : 1e9) - (b.mid ? pos.get(b.mid) ?? 1e6 : 1e9));
   const single = (s, indent, withMission) => {
     const where = withMission ? (s.missions?.length ? `→ ${showTitle(missionsById.get(s.missions[0])) || s.missions[0]}` : s.suggested?.length ? `? ${showTitle(missionsById.get(s.suggested[0])) || s.suggested[0]}` : "") : "";
-    return `${indent}${pad(word(s.status), 8)} ${pad(s.title, 44)} ${withMission ? pad(where, 34) + " " : ""}${s.provider} · ${ago(s.since, now)}`;
+    return `${indent}${pad(word(s.status), 8)} ${pad(s.title, 44)} ${withMission ? pad(where, 36) + " " : ""}${s.provider} · ${ago(s.since, now)}`;
   };
   const shown = showAllAttention ? groups : groups.slice(0, ATTN_CAP);
   for (const g of shown) {

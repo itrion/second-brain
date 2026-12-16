@@ -59,7 +59,7 @@ test("outline: an open mission shows Sessions before Subtasks; a subtask's sessi
   assert.ok(sess > 0 && subs > sess, "Sessions before Subtasks");
   assert.match(lines[sess + 1], /^ {6}answer +Review install script/);
   assert.ok(!lines.slice(sess, subs).some((l) => l.includes("Outline folding")), "subtask session is not at mission level");
-  assert.match(lines[lineOf(r, (x) => x.subText === "Chat panel")], /^ {4}▸ \[ \] Chat panel {2}· 1 session {2}↗ 1$/);
+  assert.match(lines[lineOf(r, (x) => x.subText === "Chat panel")], /^ {4}▸ \[ \] Chat panel {2}· 1 session +↗ 1$/);
   r = o.render(snap(), { now, open: new Map([["aws", true]]), subOpen: new Map([[k, true]]) });
   const i = lineOf(r, (x) => x.parentSub === "Chat panel");
   assert.match(r.text.split("\n")[i], /^ {10}running +Outline folding/);

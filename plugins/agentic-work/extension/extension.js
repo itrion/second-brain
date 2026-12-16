@@ -96,7 +96,11 @@ const call = async (method, params) => {
     await Promise.race([connecting || Promise.resolve(), new Promise((r) => setTimeout(r, 5000))]);
     if (!conn) { vscode.window.setStatusBarMessage("Agentic Work: reconnecting to the work service…", 3000); return null; }
   }
-  try { return await conn.request(method, params); } catch (e) { report(e); return null; }
+  // A change made from this window is the user's own: its redraw must never be held back, even
+  // when a prompt (a BLOCKED reason, a pick list) kept the command open for a while.
+  const mutates = !/^work\/(snapshot|get|list|find)/.test(method);
+  if (mutates) lastUserAction = Date.now();
+  try { return await conn.request(method, params); } catch (e) { report(e); return null; } finally { if (mutates) lastUserAction = Date.now(); }
 };
 
 // ------------------------------------------------------------------ buffers <-> service
@@ -145,6 +149,11 @@ async function applyEdit({ edit }) {
 
 // ------------------------------------------------------------------ views
 const outlineOpts = (extra = {}) => ({ showDone, open: openMissions, subOpen: openSubs, defaultFold, showOthers, showArchived, filter: filterBy, attnOpen, showAllAttention, pending: pendingNew, ...extra });
+// Session lines (NEEDS YOU, other sessions, a mission's sessions) come and go on their own; those
+// are the only changes held back while you are in the outline. Work changes (missions, inbox,
+// subtasks, states, order), from you, an agent or another editor, always redraw at once.
+const SESSION_KINDS = new Set(["session", "attn-group", "needs"]);
+const workShape = (s) => render(s, outlineOpts({ pending: 0 })).refs.filter((r) => r && !SESSION_KINDS.has(r.kind)).map((r) => `${r.kind}:${r.id ?? r.key ?? r.which ?? ""}:${r.subText ?? ""}`).join("|");
 const shape = (s) => render(s, outlineOpts({ pending: 0 })).refs.map((r) => (r ? `${r.kind}:${r.id ?? r.key ?? r.which ?? ""}:${r.subText ?? ""}:${r.group ?? ""}:${r.parentSub ?? ""}` : "-")).join("|");
 function applyPending() {
   if (!shownSnap || shownSnap === snap) return false;
@@ -155,8 +164,8 @@ function applyPending() {
 function update(next) {
   if (!next) return; // no connection (reconnecting): keep the last snapshot
   snap = next;
-  const visible = vscode.window.visibleTextEditors.some((x) => x.document.uri.toString() === OUTLINE_URI.toString());
-  if (visible && shownSnap && Date.now() - lastUserAction > 3000 && shape(shownSnap) !== shape(next)) {
+  const focused = vscode.window.activeTextEditor?.document.uri.toString() === OUTLINE_URI.toString();
+  if (focused && shownSnap && Date.now() - lastUserAction > 3000 && shape(shownSnap) !== shape(next) && workShape(shownSnap) === workShape(next)) {
     const shownIds = new Set(shownSnap.attention.map((a) => a.id));
     pendingNew = next.attention.filter((a) => !shownIds.has(a.id)).length || -1;
   } else {
