@@ -26,13 +26,6 @@
 /plugins/notepad-workspace/skills/repo-babysit-pr/
 /plugins/notepad-workspace/skills/flow-map/
 
-# System design docs
-!/documents and templates/
-/documents and templates/*
-!/documents and templates/AI/
-/documents and templates/AI/*
-!/documents and templates/AI/workspace-system/
-
 # Folder layout: READMEs only
 !/rca/
 /rca/*

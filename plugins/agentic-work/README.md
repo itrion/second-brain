@@ -2,7 +2,7 @@
 
 Text-first work items (inbox + mission folders in Markdown) with a live index of agent sessions across Claude, Codex and Copilot. A single-writer service lets agents update work items without ever clashing with what you're typing.
 
-Background: [discovery](../../documents%20and%20templates/AI/workspace-system/agentic-work-system-discovery.md) · [spike findings](../agentic-work-spike/findings.md).
+Background: [spike findings](../agentic-work-spike/findings.md) (local only).
 
 ## What's in iteration one
 

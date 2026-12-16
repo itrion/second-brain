@@ -177,7 +177,6 @@ Before creating a new agent or skill, review:
 - this file
 - `agents/system-auditor.agent.md`
 - `plugins/notepad-workspace/skills/evolve-workspace-system/SKILL.md`
-- `documents and templates/AI/workspace-system/notepad-workspace-blueprint.md`
 
 ## Plugin Packaging (Codex + Copilot)
 

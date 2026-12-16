@@ -33,7 +33,6 @@ Always review these first:
 
 - `AGENTS.md`
 - `agents/system-auditor.agent.md`
-- `documents and templates/AI/workspace-system/notepad-workspace-blueprint.md`
 
 Then load only the additional files needed for the proposed change.
 
@@ -104,7 +103,6 @@ If the change is meaningful, update all relevant local files:
 - `AGENTS.md`
 - `agents/system-auditor.agent.md` when the long-term vision shifts
 - this skill when the evolution rules change
-- `documents and templates/AI/workspace-system/notepad-workspace-blueprint.md`
 
 ### 6. Evaluate the change
 

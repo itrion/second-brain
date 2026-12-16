@@ -71,7 +71,6 @@ It should assume responsibility for:
 - `work/` and `plugins/agentic-work/README.md`
 - `meetings/`
 - `notepad.org`, `notepad.org_archive` and `debugs/` (read-only archives)
-- `documents and templates/AI/workspace-system/notepad-workspace-blueprint.md`
 - `plugins/notepad-workspace/skills/evolve-workspace-system/SKILL.md`
 
 Optional external inputs:
