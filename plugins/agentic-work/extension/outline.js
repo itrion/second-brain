@@ -39,6 +39,9 @@ const ago = (ms, now) => {
 };
 const pad = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s.padEnd(n); };
 const subKey = (missionId, text) => `${missionId}\u0000${text}`;
+// Done subtasks shown under a mission; earlier ones fold behind "N earlier done" (TAB opens it).
+const DONE_SHOWN = 3;
+const MORE_DONE = "\u0001more-done";
 // Lines with links end in a quiet "↗ N"; hover (or Ctrl+C o) shows them with real icons.
 // Callers pass lines already padded to their full column layout, so "↗" sits in the same column
 // whether or not the cells before it are empty. Lines without links lose the trailing spaces.
@@ -150,7 +153,13 @@ function render(snap, {
     }
     if (list.length) {
       push(`${ind}    Subtasks`, { ...ref, group: "subtasks" });
+      // Open subtasks and the last DONE_SHOWN done ones; earlier done ones fold behind one line.
+      const doneIdx = list.map((t, i) => (t.done ? i : -1)).filter((i) => i >= 0);
+      const folded = new Set(doneIdx.slice(0, Math.max(0, doneIdx.length - DONE_SHOWN)));
+      const showFolded = folded.size > 0 && subOpen.get(subKey(it.id, MORE_DONE)) === true;
+      if (folded.size) push(`${ind}    ${showFolded ? "▾" : "▸"} ${folded.size} earlier done`, { ...ref, group: MORE_DONE, dim: true });
       list.forEach((t, i) => {
+        if (folded.has(i) && !showFolded) return;
         const mine = ss.filter((x) => x.subtask === t.text);
         const k = subKey(it.id, t.text);
         const so = mine.length && isSubOpen(k);
@@ -294,7 +303,7 @@ Press \`Ctrl+C\`, then a key. If you pause, a menu shows what each key does.
 | Key | Action |
 |---|---|
 | ↑ / ↓ | Move line by line |
-| TAB | Open / close the mission, subtask or section under the cursor |
+| TAB | Open / close the mission, subtask, "N earlier done" line or section under the cursor |
 | Shift+TAB | Cycle everything: folded → missions open → missions and subtasks open |
 | Alt+1 / Alt+2 / Alt+3 | Fold everything to that level: missions only / missions open / all open |
 | RET | Open mission file; open a session in its own app (Codex, Claude desktop, Copilot chat); toggles a section line |
@@ -326,4 +335,4 @@ Session status: approve · answer (need you, coloured) · ● unread · running 
 Agents link a session to a subtask with \`aw link <mission> --subtask "<text>"\`.
 `;
 
-module.exports = { render, showTitle, sameRef, parentIndex, nextHeading, isHeading, subKey, HELP, SECTION_ORDER, STATUS_LABEL, STATUS_WORD, ATTN, filterLabel };
+module.exports = { render, showTitle, sameRef, parentIndex, nextHeading, isHeading, subKey, MORE_DONE, HELP, SECTION_ORDER, STATUS_LABEL, STATUS_WORD, ATTN, filterLabel };

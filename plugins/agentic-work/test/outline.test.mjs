@@ -167,3 +167,21 @@ test("legacy NEXT reads as INBOX", async () => {
   assert.equal(parseInbox("# Inbox\n\n- NEXT Old item\n")[0].state, "INBOX");
   assert.equal(normState("next"), "INBOX");
 });
+
+test("subtasks: open ones and the last 3 done show; earlier done fold behind one line", () => {
+  const s = snap();
+  const m = s.missions[0];
+  m.subtaskList = [1, 2, 3, 4, 5].map((n) => ({ text: `done ${n}`, done: true })).concat([{ text: "todo A", done: false }]);
+  m.subtasks = { done: 5, total: 6 };
+  const opts = { open: new Map([[m.id, true]]), subOpen: new Map(), defaultFold: 1, now };
+  const text = o.render(s, opts).text;
+  assert.match(text, /▸ 2 earlier done/);
+  assert.doesNotMatch(text, /done 1\b|done 2\b/);
+  for (const t of ["done 3", "done 4", "done 5", "todo A"]) assert.match(text, new RegExp(t));
+  const { refs } = o.render(s, opts);
+  assert.equal(refs.find((r) => r?.group === o.MORE_DONE)?.id, m.id);
+  opts.subOpen.set(o.subKey(m.id, o.MORE_DONE), true);
+  const all = o.render(s, opts).text;
+  assert.match(all, /▾ 2 earlier done/);
+  assert.match(all, /done 1\b/);
+});

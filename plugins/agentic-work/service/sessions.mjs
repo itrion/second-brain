@@ -106,7 +106,7 @@ const recentFiles = (dir, pattern, since, { maxDepth = 5, exclude } = {}) => {
 const blank = (provider, id) => ({
   provider, id, client: null, title: null, cwd: null, branch: null, transcript: null,
   startedAt: 0, lastActivity: 0, turnStartedAt: 0, turnEndedAt: 0, approvalSince: 0, inputSince: 0,
-  pendingPermissions: new Set(), lastMessage: null, asks: false, live: null, hidden: false,
+  pendingPermissions: new Set(), questions: new Map(), lastMessage: null, asks: false, live: null, hidden: false,
 });
 
 /**
@@ -136,7 +136,13 @@ function codexLine(s, o) {
     s.branch = p.git?.branch || s.branch;
     s.startedAt = ts(p.timestamp) || t;
     if ((p.source && typeof p.source === "object" && p.source.subagent) || /guardian|review/.test(p.thread_source || "")) { s.hidden = true; s.hiddenReason = "helper"; }
+  } else if (o.type === "response_item" && p.type === "function_call" && p.name === "request_user_input_async") {
+    // Codex posts the question and keeps working; it waits on Johan until he replies.
+    if (p.call_id) s.questions.set(p.call_id, t);
   } else if (o.type === "response_item" && p.type === "message" && p.role === "user") {
+    const all = (p.content || []).map((c) => c.text || "").join("\n");
+    if (all.includes("<send_user_message_question_reply>")) for (const id of all.match(/call_[A-Za-z0-9]+/g) || []) s.questions.delete(id);
+    else if (all.trim() && !/^\s*(<codex_internal_context|# AGENTS\.md instructions|<environment_context|<user_instructions)/.test(all)) s.questions.clear();
     const text = (p.content || []).map((c) => c.text).find(isTitleText);
     if (text && !s.title) s.title = clip(text);
   } else if (o.type === "event_msg") {
@@ -198,10 +204,12 @@ function copilotLine(s, o) {
       break;
     case "assistant.message": if (d.content) { s.lastMessage = clip(d.content, 160); s.asks = asksQuestion(d.content); } break;
     case "assistant.turn_end": s.lastTurnEnd = t; break;
+    case "tool.execution_start": if (d.toolName === "ask_user" && d.toolCallId) s.questions.set(d.toolCallId, t); break;
+    case "tool.execution_complete": if (d.toolCallId) s.questions.delete(d.toolCallId); break;
     case "permission.requested": s.pendingPermissions.add(d.requestId); s.approvalSince = t; break;
     case "permission.completed": s.pendingPermissions.delete(d.requestId); if (!s.pendingPermissions.size) s.approvalSince = 0; break;
-    case "abort": s.turnEndedAt = t; s.pendingPermissions.clear(); s.approvalSince = 0; break;
-    case "session.shutdown": s.turnEndedAt = Math.max(s.turnEndedAt, s.lastTurnEnd || t); s.live = false; s.pendingPermissions.clear(); s.approvalSince = 0; break;
+    case "abort": s.turnEndedAt = t; s.pendingPermissions.clear(); s.questions.clear(); s.approvalSince = 0; break;
+    case "session.shutdown": s.turnEndedAt = Math.max(s.turnEndedAt, s.lastTurnEnd || t); s.live = false; s.pendingPermissions.clear(); s.questions.clear(); s.approvalSince = 0; break;
   }
   // The agent loop is over when the last meaningful event is an assistant turn end.
   if (s.lastEventType === "assistant.turn_end" && s.lastTurnEnd > s.turnStartedAt) s.turnEndedAt = s.lastTurnEnd;
@@ -402,6 +410,8 @@ export function classify(s) {
 export function deriveStatus(s, { ack = 0, since = 0, now = Date.now() } = {}) {
   const recent = now - s.lastActivity < 12 * 3600000 || s.live === true;
   if (recent && approvalPending(s, now)) return "needs-approval";
+  // An open question waits on Johan even while the agent keeps working; acknowledging it dismisses it.
+  if (recent && s.questions?.size && Math.max(...s.questions.values()) > ack) return "needs-input";
   if (recent && s.inputSince && !(s.turnStartedAt > s.inputSince)) return "needs-input";
   if (s.turnStartedAt > s.turnEndedAt) return now - s.lastActivity < 30 * 60000 ? "running" : "idle";
   // A finished turn that ends with a question waits on Johan; any other finished turn is just unread.

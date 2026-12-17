@@ -173,3 +173,40 @@ test("resolve finds a session's provider from its id, with or without the agent 
   assert.equal(idx.resolve(undefined, "not-a-session"), null);
   assert.deepEqual(idx.resolve("codex", "not-indexed-yet"), { provider: "codex", id: "not-indexed-yet" });
 });
+
+test("codex async questions wait on Johan while the agent keeps working, until he replies", () => {
+  const { home, w } = fakeHome();
+  const id = "01a27f92-b44b-7581-930d-69bbe3bbdcc2";
+  const f = w(`.codex/sessions/2026/12/11/rollout-2026-12-11T09-23-28-${id}.jsonl`, jl([
+    { timestamp: T(0), type: "session_meta", payload: { id, cwd: "/w/x", originator: "Codex Desktop" } },
+    { timestamp: T(1), type: "event_msg", payload: { type: "task_started" } },
+    { timestamp: T(2), type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "call_abc123", arguments: "{}" } },
+    { timestamp: T(2), type: "response_item", payload: { type: "function_call_output", call_id: "call_abc123", output: "{\"accepted\":true}" } },
+    { timestamp: T(3), type: "response_item", payload: { type: "custom_tool_call", name: "exec" } },
+  ]));
+  const idx = new SessionIndex({ home });
+  idx.scan(NOW);
+  assert.equal(statusOf(idx, "codex", id), "needs-input");
+  fs.appendFileSync(f, jl([{ timestamp: T(4), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "<codex_internal_context source=\"goal\">continue</codex_internal_context>" }] } }]));
+  idx.scan(NOW);
+  assert.equal(statusOf(idx, "codex", id), "needs-input", "internal context is not a reply");
+  fs.appendFileSync(f, jl([{ timestamp: T(5), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "<send_user_message_question_reply>[{\"questionItemId\":\"[\\\"request_user_input_async\\\",\\\"call_abc123\\\",0]\"}]" }] } }]));
+  idx.scan(NOW);
+  assert.notEqual(statusOf(idx, "codex", id), "needs-input");
+});
+
+test("copilot ask_user waits on Johan until the tool completes", () => {
+  const { home, w } = fakeHome();
+  const id = "fe7edf4d-4bbd-4aff-bc45-af9014658cfe";
+  const f = w(`.copilot/session-state/${id}/events.jsonl`, jl([
+    { timestamp: T(0), type: "session.start", data: { sessionId: id } },
+    { timestamp: T(1), type: "user.message", data: { content: "Start the workspace" } },
+    { timestamp: T(2), type: "tool.execution_start", data: { toolName: "ask_user", toolCallId: "call_q1" } },
+  ]));
+  const idx = new SessionIndex({ home });
+  idx.scan(NOW);
+  assert.equal(statusOf(idx, "copilot", id), "needs-input");
+  fs.appendFileSync(f, jl([{ timestamp: T(4), type: "tool.execution_complete", data: { toolCallId: "call_q1", success: true } }]));
+  idx.scan(NOW);
+  assert.notEqual(statusOf(idx, "copilot", id), "needs-input");
+});

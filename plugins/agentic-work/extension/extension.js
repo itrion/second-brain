@@ -6,7 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
-const { render, sameRef, parentIndex, nextHeading, subKey, HELP, SECTION_ORDER, STATUS_WORD, STATUS_LABEL, ATTN } = require("./outline");
+const { render, sameRef, parentIndex, nextHeading, subKey, MORE_DONE, HELP, SECTION_ORDER, STATUS_WORD, STATUS_LABEL, ATTN } = require("./outline");
 const board = require("./board");
 
 const SCHEME = "agentic-work";
@@ -425,6 +425,11 @@ const commands = {
       // From the fold state, not from the lines below (they may not be redrawn yet).
       const isOpen = openMissions.has(r.id) ? openMissions.get(r.id) : defaultFold >= 1;
       openMissions.set(r.id, !isOpen);
+      return rerender(r);
+    }
+    if (r.kind === "mission" && r.group === MORE_DONE) {
+      const k = subKey(r.id, MORE_DONE);
+      openSubs.set(k, !openSubs.get(k));
       return rerender(r);
     }
     if (r.kind === "mission" && r.subText !== undefined) {
