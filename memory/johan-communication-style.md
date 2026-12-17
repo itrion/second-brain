@@ -33,6 +33,8 @@ When Johan provides a final message he actually sent, treat it as stronger evide
 
 ## Message Shape
 
+- Deliver Teams drafts in a Fixgram-style `:::writing{variant="chat_message" ...}` block so Johan can use the rendered copy control. Preserve bold text and descriptive clickable links to PRs, Jira items, and shared documents. Never return only plain text or raw Markdown when he asks for a message to copy into Teams.
+
 Preferred shape for a Teams-style note:
 
 1. Short opener with context.

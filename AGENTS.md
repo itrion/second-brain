@@ -32,6 +32,10 @@ Its job is to help Johan:
 - AI should prefer writing shareable outputs as `.md`.
 - AI should not change the `work/` file formats or bypass the work service; the formats are owned by the agentic-work plugin (`plugins/agentic-work/`).
 
+## Outcome Language
+
+- Write every outcome in English, including mission titles, subtasks, progress entries, notes, reports, drafts, and final responses. This applies even when the request is in another language, unless Johan explicitly asks for a different language for a specific output.
+
 ## Public Output Rule
 
 - Weekly updates, daily standups, meeting summaries, Teams-ready messages, and other team-facing drafts are public-facing unless explicitly marked private.
@@ -43,6 +47,7 @@ Its job is to help Johan:
 ## Communication Style Memory
 
 - Use `memory/johan-communication-style.md` when drafting public/team-facing messages.
+- For a Microsoft Teams message Johan will copy, use `tell-my-team` and return the message in a rendered `writing` block with `variant="chat_message"`, including clickable links to known public PR, Jira, and shared-document URLs.
 - Use `memory/johan-workflow-preferences.md` whenever Johan must choose between options; decision requests must follow its `my-explain` rule.
 - When Johan provides the final version of a message he actually sent, treat that as style feedback and prefer it over the assistant's previous draft.
 - If the final message shows a reusable tone, structure, phrasing, or formatting pattern, update the communication style file so future drafts sound more like Johan.
