@@ -7,7 +7,7 @@ import net from "node:net";
 import path from "node:path";
 import { Connection } from "./rpc.mjs";
 import { WorkStore } from "./store.mjs";
-import { SessionIndex, APPROVAL_GRACE_MS } from "./sessions.mjs";
+import { SessionIndex, APPROVAL_GRACE_MS, copilotAgentHostId } from "./sessions.mjs";
 import { servicePaths, buildId } from "./client.mjs";
 
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
@@ -34,6 +34,25 @@ store.recordNativeArchives();
 // Missions are ordered by hand; give any mission without an `order` one (first run keeps the old order).
 store.seedOrder("service").catch((e) => console.error("seedOrder", e.message));
 const conns = new Set();
+
+// VS Code windows report their workspace folders, so a Copilot session (scoped to the workspace
+// it was started in) opens in the window that has its folder, not the one that asked.
+const pendingOpens = []; // { cwd, msg, until } for a folder no window has open yet
+const contains = (folder, cwd) => cwd === folder || cwd.startsWith(folder.endsWith("/") ? folder : folder + "/");
+function windowFor(cwd) {
+  let best = null, bestLen = -1;
+  for (const c of conns) for (const f of c.folders || []) {
+    if (contains(f, cwd) && f.length > bestLen) { best = c; bestLen = f.length; }
+  }
+  return best;
+}
+function openSessionMsg(p) {
+  const r = sessions.resolve(p.provider, p.id);
+  const s = r && sessions.sessions.get(`${r.provider}:${r.id}`);
+  if (!s) throw new Error(`no session ${p.id} in the local index`);
+  const ahp = s.provider === "copilot" ? copilotAgentHostId(s.id) : null;
+  return { cwd: s.cwd || "", msg: { provider: s.provider, id: s.id, title: s.title, resource: ahp ? `agent-host-copilotcli:/${ahp}` : null } };
+}
 
 let lastJson = "";
 let broadcastTimer;
@@ -90,6 +109,22 @@ const server = net.createServer((sock) => {
   conn.onRequest("work/writeNote", (p) => store.writeNote(p.mission, p.name, p.content, who(p)));
   conn.onRequest("work/ackSession", (p) => store.ackSession(p.provider, p.id, who(p)));
   conn.onRequest("work/archiveSession", (p) => store.archiveSession(p.provider, p.id, who(p), { archive: p.archive !== false }));
+  conn.onNotification("work/window", ({ folders = [] } = {}) => {
+    conn.folders = folders.map((f) => path.resolve(f));
+    for (let i = pendingOpens.length - 1; i >= 0; i--) {
+      const o = pendingOpens[i];
+      if (o.until < Date.now()) { pendingOpens.splice(i, 1); continue; }
+      if (conn.folders.some((f) => contains(f, o.cwd))) { pendingOpens.splice(i, 1); conn.notify("window/openSession", o.msg); }
+    }
+  });
+  conn.onRequest("work/openSession", (p) => {
+    const { cwd, msg } = openSessionMsg(p);
+    if (!msg.resource) return { ok: false, reason: "no-resource", cwd };
+    const target = cwd && windowFor(cwd);
+    if (target) { target.notify("window/openSession", msg); return { ok: true, here: target === conn, cwd }; }
+    pendingOpens.push({ cwd, msg, until: Date.now() + 120000 });
+    return { ok: false, reason: "no-window", cwd };
+  });
   conn.onRequest("work/resolveSession", (p) => store.sessions.resolve(p.provider, p.id));
   conn.onRequest("work/linkSession", (p) => store.linkSession(p.mission, p.provider, p.id, who(p), p.subtask));
   conn.onRequest("work/unlinkSession", (p) => store.updateMission(p.mission, { type: "unlinkSession", sessionId: p.id }, who(p)));

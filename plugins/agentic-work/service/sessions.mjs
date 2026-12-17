@@ -11,9 +11,24 @@ import { JIRA_RE } from "./core.mjs";
 // VS Code agent host session id -> Copilot SDK session id, read from the agent host log.
 const AGENT_HOST_LOGS = path.join(process.env.HOME || "", "Library/Application Support/Code/logs");
 const sdkIds = new Map();
+const ahpIds = new Map();
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 function copilotSdkId(id) {
+  return agentHostLookup(id, sdkIds, [
+    `\\[Copilot:${id}\\][^\\n]*sdkSessionId=(${UUID})`,
+    `\\[Copilot:(${UUID})\\][^\\n]*configuration=ahp-session:/${id}`,
+  ]);
+}
+/** The other way: VS Code's agent host id for a Copilot session (null for Copilot CLI sessions). */
+export function copilotAgentHostId(sdkId) {
+  return agentHostLookup(sdkId, ahpIds, [
+    `\\[Copilot:(${UUID})\\][^\\n]*sdkSessionId=${sdkId}`,
+    `\\[Copilot:${sdkId}\\][^\\n]*configuration=ahp-session:/(${UUID})`,
+  ]);
+}
+function agentHostLookup(id, cache, patterns) {
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;
-  if (sdkIds.has(id)) return sdkIds.get(id);
+  if (cache.has(id)) return cache.get(id);
   let found = null;
   try {
     // Newest agent host logs first; most log folders (other windows, restarts) have none.
@@ -21,10 +36,7 @@ function copilotSdkId(id) {
       .map((d) => path.join(AGENT_HOST_LOGS, d, "agenthost.log"))
       .flatMap((f) => { try { return [{ f, t: fs.statSync(f).mtimeMs }]; } catch { return []; } })
       .sort((a, b) => b.t - a.t).slice(0, 3);
-    const res = [
-      new RegExp(`\\[Copilot:${id}\\][^\\n]*sdkSessionId=([0-9a-f-]{36})`),
-      new RegExp(`\\[Copilot:([0-9a-f-]{36})\\][^\\n]*configuration=ahp-session:/${id}`),
-    ];
+    const res = patterns.map((p) => new RegExp(p));
     for (const { f } of logs) {
       let text;
       try { text = fs.readFileSync(f, "utf8"); } catch { continue; }
@@ -32,7 +44,7 @@ function copilotSdkId(id) {
       if (found) break;
     }
   } catch { /* no VS Code logs */ }
-  if (found) sdkIds.set(id, found);
+  if (found) cache.set(id, found);
   return found;
 }
 

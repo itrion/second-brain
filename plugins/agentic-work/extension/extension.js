@@ -59,6 +59,7 @@ async function ensureRoot() {
   return true;
 }
 
+let foldersWatched = false;
 async function start(context) {
   if (!(await ensureRoot())) return;
   const client = await import(pathToFileURL(path.join(SERVICE_DIR, "client.mjs")).href);
@@ -67,8 +68,11 @@ async function start(context) {
   out.appendLine(`connected to work service for ${root}`);
   conn.onRequest("workspace/applyEdit", applyEdit);
   conn.onNotification("work/changed", (s) => update(s));
+  conn.onNotification("window/openSession", openSessionHere);
+  reportFolders();
   conn.on("close", () => { conn = undefined; out.appendLine("service connection closed; reconnecting"); keepConnected(context); });
   syncDocuments(context);
+  if (!foldersWatched) { foldersWatched = true; context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(reportFolders)); }
   update(await conn.request("work/snapshot", {}));
 }
 
@@ -721,15 +725,35 @@ const commands = {
   },
 };
 
-// Open a session where it lives: Codex and Claude desktop through their deep links; Copilot in
-// VS Code's chat sessions view.
+// Open a session where it lives: Codex and Claude desktop through their deep links. Copilot chats
+// are scoped to the workspace they started in, so the service hands the open to the VS Code
+// window that has the session's folder; that window comes to the front and opens the chat.
 async function openInApp(r) {
   const s = snap.sessions.find((x) => x.id === r.id);
   const provider = s?.provider || r.provider;
   if (provider === "codex") return vscode.env.openExternal(vscode.Uri.parse(`codex://threads/${r.id}`));
   if (provider === "claude") return vscode.env.openExternal(vscode.Uri.parse(`claude://resume?session=${r.id}`));
+  const res = await call("work/openSession", { provider, id: r.id });
+  if (!res || res.ok) return;
+  if (res.reason === "no-window" && res.cwd && fs.existsSync(res.cwd)) {
+    const go = await vscode.window.showInformationMessage(`No VS Code window has ${path.basename(res.cwd)} open. Open it, then the chat?`, "Open folder");
+    if (go) await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(res.cwd), { forceNewWindow: true });
+    return;
+  }
   await vscode.commands.executeCommand("workbench.action.chat.focusAgentSessionsViewer").then(undefined, () => {});
-  vscode.window.setStatusBarMessage(`Agentic Work: Copilot chats open from the Chat sessions view (${s?.title || r.id})`, 4000);
+  vscode.window.setStatusBarMessage(`Agentic Work: open "${s?.title || r.id}" from the Chat sessions view`, 4000);
+}
+
+// Tell the service which folders this window has, so it can route Copilot chats here.
+function reportFolders() {
+  conn?.notify("work/window", { folders: (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath) });
+}
+
+async function openSessionHere(msg) {
+  await vscode.commands.executeCommand("workbench.action.focusWindow").then(undefined, () => {});
+  const opened = await vscode.commands.executeCommand("workbench.action.chat.openSessionInEditorGroup", [{ resource: vscode.Uri.parse(msg.resource) }])
+    .then(() => true, (e) => { out.appendLine(`open ${msg.resource}: ${e.message}`); return false; });
+  if (!opened) await vscode.commands.executeCommand("workbench.action.chat.focusAgentSessionsViewer").then(undefined, () => {});
 }
 
 // ------------------------------------------------------------------ sections, menus, Ctrl+C prefix
