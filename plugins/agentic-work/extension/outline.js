@@ -296,6 +296,7 @@ Press \`Ctrl+C\`, then a key. If you pause, a menu shows what each key does.
 | ↑ / ↓ | Move line by line |
 | TAB | Open / close the mission, subtask or section under the cursor |
 | Shift+TAB | Cycle everything: folded → missions open → missions and subtasks open |
+| Alt+1 / Alt+2 / Alt+3 | Fold everything to that level: missions only / missions open / all open |
 | RET | Open mission file; open a session in its own app (Codex, Claude desktop, Copilot chat); toggles a section line |
 | i | Session details |
 | g | Show updates waiting (↻ in the header) and refresh |

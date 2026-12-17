@@ -140,6 +140,16 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     commands.headingNext();
     const nextIsHeading = !!(getRefs()[curLine()]?.head || getRefs()[curLine()]?.kind === "toggle");
     step("subtaskSessionsAndNav", !!hint && !!under && toSub && nextIsHeading, { hint: !!hint, under: !!under, toSub, nextIsHeading });
+    // Alt+1/2/3: fold everything to a level.
+    await vscode.commands.executeCommand("agenticWork.foldToLevel", { level: 3 });
+    const l3 = await until(() => outline.document.getText().includes("Add regression test"));
+    await vscode.commands.executeCommand("agenticWork.foldToLevel", { level: 1 });
+    const l1 = await until(() => !/^ {4}(Sessions|Subtasks)$/m.test(outline.document.getText()));
+    await vscode.commands.executeCommand("agenticWork.foldToLevel", { level: 2 });
+    const l2 = await until(() => /^ {4}Subtasks$/m.test(outline.document.getText()));
+    step("foldToLevel", !!l3 && !!l1 && !!l2, { l3: !!l3, l1: !!l1, l2: !!l2 });
+    await vscode.commands.executeCommand("agenticWork.foldToLevel", { level: 3 });
+    await until(() => outline.document.getText().includes("Add regression test"));
 
     // 7d. Ctrl+C prefix: a quick second key runs without a menu; a pause shows the menu.
     await vscode.window.showTextDocument(outline.document, outline.viewColumn);

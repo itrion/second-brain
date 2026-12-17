@@ -183,6 +183,11 @@
         "command": "agenticWork.moveDown",
         "title": "Move down",
         "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.foldToLevel",
+        "title": "Fold the outline to a level",
+        "category": "Agentic Work"
       }
     ],
     "languages": [
@@ -452,6 +457,30 @@
       {
         "key": "i",
         "command": "agenticWork.detail",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "alt+1",
+        "command": "agenticWork.foldToLevel",
+        "args": {
+          "level": 1
+        },
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "alt+2",
+        "command": "agenticWork.foldToLevel",
+        "args": {
+          "level": 2
+        },
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "alt+3",
+        "command": "agenticWork.foldToLevel",
+        "args": {
+          "level": 3
+        },
         "when": "editorTextFocus && editorLangId == agentic-outline"
       }
     ],

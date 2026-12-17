@@ -438,8 +438,10 @@ const commands = {
     if (r.under) return toggleSection(r.under);
   },
   // Shift+TAB: everything folded -> missions open -> missions and subtasks open.
-  cycleFoldAll() {
-    defaultFold = (defaultFold + 1) % 3;
+  cycleFoldAll() { return commands.foldToLevel((defaultFold + 1) % 3 + 1); },
+  // Alt+1 / Alt+2 / Alt+3: fold everything to that indent level (missions / their children / all).
+  foldToLevel(level) {
+    defaultFold = Math.max(0, Math.min(2, (Number(level?.level ?? level) || 1) - 1));
     openMissions.clear();
     openSubs.clear();
     const r = currentRef();
