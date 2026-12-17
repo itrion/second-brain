@@ -153,20 +153,27 @@ function render(snap, {
     }
     if (list.length) {
       push(`${ind}    Subtasks`, { ...ref, group: "subtasks" });
-      // Open subtasks and the last DONE_SHOWN done ones; earlier done ones fold behind one line.
+      // Open subtasks first, then the last DONE_SHOWN done ones; earlier done ones fold
+      // behind one line at the bottom, and open below it.
       const doneIdx = list.map((t, i) => (t.done ? i : -1)).filter((i) => i >= 0);
-      const folded = new Set(doneIdx.slice(0, Math.max(0, doneIdx.length - DONE_SHOWN)));
-      const showFolded = folded.size > 0 && subOpen.get(subKey(it.id, MORE_DONE)) === true;
-      if (folded.size) push(`${ind}    ${showFolded ? "▾" : "▸"} ${folded.size} earlier done`, { ...ref, group: MORE_DONE, dim: true });
-      list.forEach((t, i) => {
-        if (folded.has(i) && !showFolded) return;
+      const cut = Math.max(0, doneIdx.length - DONE_SHOWN);
+      const earlier = doneIdx.slice(0, cut);
+      const showEarlier = earlier.length > 0 && subOpen.get(subKey(it.id, MORE_DONE)) === true;
+      const subRow = (i) => {
+        const t = list[i];
         const mine = ss.filter((x) => x.subtask === t.text);
         const k = subKey(it.id, t.text);
         const so = mine.length && isSubOpen(k);
         const hint = mine.length && !so ? `  · ${mine.length} session${mine.length > 1 ? "s" : ""}` : "";
         push(...withLinks(`${ind}    ${!mine.length ? " " : so ? "▾" : "▸"} [${t.done ? "x" : " "}] ${t.text}${hint}`.padEnd(ROW_W), { ...ref, sub: i, subText: t.text, subDone: t.done, dim: t.done, subSessions: mine.length }, t.links));
         if (so) mine.forEach((x) => sessLine(x, `${ind}          `, 40, { kind: "session", id: x.id, provider: x.provider, parent: it.id, parentSub: t.text }));
-      });
+      };
+      list.forEach((t, i) => { if (!t.done) subRow(i); });
+      doneIdx.slice(cut).forEach(subRow);
+      if (earlier.length) {
+        push(`${ind}    ${showEarlier ? "▾" : "▸"} ${earlier.length} earlier done`, { ...ref, group: MORE_DONE, dim: true });
+        if (showEarlier) earlier.forEach(subRow);
+      }
     }
     push("");
   };

@@ -184,4 +184,7 @@ test("subtasks: open ones and the last 3 done show; earlier done fold behind one
   const all = o.render(s, opts).text;
   assert.match(all, /▾ 2 earlier done/);
   assert.match(all, /done 1\b/);
+  // Order: open first, then the last 3 done, then the fold line with the earlier ones under it.
+  const pos = (re) => all.search(re);
+  assert.ok(pos(/todo A/) < pos(/done 3\b/) && pos(/done 5\b/) < pos(/earlier done/) && pos(/earlier done/) < pos(/done 1\b/));
 });
