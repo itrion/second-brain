@@ -193,6 +193,7 @@ export function parseMission(text, id) {
     lastProgress: progress.at(-1) || null,
     recentProgress: progress.slice(-3),
     blockedBy: lastReason(progress, "BLOCKED"),
+    waitingOn: lastReason(progress, "FOLLOWING"),
     links,
     frontmatter: data,
   };

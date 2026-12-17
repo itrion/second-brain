@@ -440,6 +440,7 @@ export class WorkStore extends EventEmitter {
       return {
         id: m.dir, title: m.title, state: m.state, order: m.order, tags: m.tags, jira: m.jira, file: m.file, created: m.created,
         blockedBy: m.state === "BLOCKED" ? m.blockedBy : null,
+        waitingOn: m.state === "FOLLOWING" ? m.waitingOn : null,
         lastActivity: Math.max(0, ...ms.map((s) => s.lastActivity || 0)),
         subtasks: { done: m.subtasks.filter((t) => t.done).length, total: m.subtasks.length },
         lastProgress: m.lastProgress,

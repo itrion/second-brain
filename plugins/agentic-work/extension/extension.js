@@ -561,7 +561,7 @@ const commands = {
     const r = need(["mission", "inbox"]);
     if (!r) return;
     const cur = itemOf(r)?.state;
-    const picks = Object.entries(STATE_KEYS).map(([k, s]) => ({ label: `${k}  ${s}`, state: s, description: s === cur ? "current" : "" }));
+    const picks = Object.entries(STATE_KEYS).map(([k, s]) => ({ label: `${k}  ${s}`, state: s, description: [s === cur ? "current" : "", REASON_STATES.includes(s) ? "asks why" : ""].filter(Boolean).join(" · ") }));
     const qp = vscode.window.createQuickPick();
     qp.items = picks;
     qp.placeholder = "State — type the fast key (i n p f b l s d w)";

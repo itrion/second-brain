@@ -188,3 +188,12 @@ test("subtasks: open ones and the last 3 done show; earlier done fold behind one
   const pos = (re) => all.search(re);
   assert.ok(pos(/todo A/) < pos(/done 3\b/) && pos(/done 5\b/) < pos(/earlier done/) && pos(/earlier done/) < pos(/done 1\b/));
 });
+
+test("outline: a FOLLOWING mission shows what it waits on under its title", () => {
+  const s = snap();
+  Object.assign(s.missions[1], { state: "FOLLOWING", waitingOn: { text: "PR review from platform", actor: "human", at: "2026-12-17 10:00" } });
+  const r = o.render(s, { now });
+  const head = lineOf(r, (x) => x.head && x.id === "pay");
+  assert.equal(r.text.split("\n")[head + 1], "    waiting on: PR review from platform");
+  assert.equal(o.parentIndex(r.refs, head + 1), head);
+});

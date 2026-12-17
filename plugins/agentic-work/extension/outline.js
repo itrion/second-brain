@@ -4,6 +4,7 @@
 // Layout (columns are fixed so headings never look nested by accident):
 //   ▸ Mission title                         ABC-1   2/5   1 needs you  ●
 //       blocked by: waiting on DNS fix        (BLOCKED missions only)
+//       waiting on: PR review from platform   (FOLLOWING missions only)
 //       Sessions
 //         ●        Session title            codex · 2h
 //       Subtasks
@@ -146,6 +147,8 @@ function render(snap, {
     // Why it is blocked, always visible (the reason given when it moved to BLOCKED).
     // One line, cut to the row grid: a hint of what blocks it; the mission file has the full reason.
     if (it.state === "BLOCKED" && it.blockedBy) push(pad(`${ind}    blocked by: ${String(it.blockedBy.text).replace(/\s+/g, " ")}`, ROW_W).trimEnd(), { ...ref, blocked: true });
+    // FOLLOWING is delegated: someone else moves it. Show what we are waiting on, the same way.
+    if (it.state === "FOLLOWING" && it.waitingOn) push(pad(`${ind}    waiting on: ${String(it.waitingOn.text).replace(/\s+/g, " ")}`, ROW_W).trimEnd(), { ...ref, waiting: true, dim: true });
     if (!opened) return;
     if (missionSessions.length) {
       push(`${ind}    Sessions`, { ...ref, group: "sessions" });
@@ -337,7 +340,7 @@ Order is priority: the top of each section matters most. Move items with Shift+�
 Links: a line ending in \`↗ N\` has N links (PRs, Jira issues, Teams messages, notes). Hover it to see them, or press \`Ctrl+C o\`. Agents add them with \`aw ref <mission> <url> [--subtask "<text>"]\`; Jira keys in the text link through the \`agenticWork.jiraUrl\` setting.
 NEEDS YOU only lists sessions stopped on you: approve (a permission is waiting) and answer (the agent asked you something, with a question tool or in plain text). It follows the order of the missions below; sessions without a mission come last. Sessions of one mission share a line (TAB opens it, a marks them all as read); after 5 lines the rest wait behind "N more". While you look at the outline, new lines never push it around: the header shows "↻ N new · g to show".
 A finished turn that asks nothing is not urgent: it shows a ● on its session and on its mission line until you open it (RET) or press a.
-BLOCKED comes first, above NEEDS YOU, and only when something is blocked; each blocked mission shows why under its title ("blocked by: …"), from the reason given when it moved to BLOCKED.
+BLOCKED comes first, above NEEDS YOU, and only when something is blocked; each blocked mission shows why under its title ("blocked by: …"), from the reason given when it moved to BLOCKED. FOLLOWING missions show what they wait on ("waiting on: …") the same way.
 Session status: approve · answer (need you, coloured) · ● unread · running · idle · offline.
 Agents link a session to a subtask with \`aw link <mission> --subtask "<text>"\`.
 `;

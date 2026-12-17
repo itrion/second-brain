@@ -70,3 +70,9 @@ test("asksQuestion: plain-text questions at the end of a turn", () => {
   assert.equal(asksQuestion("Is it `foo?`\n\nFixed it."), false);
   assert.equal(asksQuestion("```js\nx ? y : z\n```"), false);
 });
+
+test("waiting on: the reason of the latest move to FOLLOWING", () => {
+  let t = newMissionText({ id: "m", title: "M", state: "INBOX", created: "2026-12-15" });
+  t = applyEdits(t, missionEdits(t, { type: "setState", state: "FOLLOWING", note: "PR opened, waiting on review" }, { actor: "human", now: Date.parse("2026-12-15T10:00:00") }));
+  assert.equal(parseMission(t, "m").waitingOn.text, "PR opened, waiting on review");
+});
