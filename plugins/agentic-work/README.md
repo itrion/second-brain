@@ -41,6 +41,8 @@ This symlinks the extension into `~/.vscode/extensions`, installs the `aw` CLI a
 
 Same tools as the MCP server (`service/tools.mjs` is shared), for agents that can't load MCP and for scripts. The caller's session is detected from `CLAUDE_CODE_SESSION_ID` / `CODEX_THREAD_ID` / `COPILOT_SESSION_ID`, so changes are attributed (`claude:34ed69b3`).
 
+Agents attach every task to a mission: `aw find` / `aw list` first, link if one clearly matches, and otherwise create one with `aw new "<title>" --jira <KEY>` (MCP: `work_create_mission`). No task stays untracked. `install.sh` writes this rule into the global Claude, Codex and Copilot instructions.
+
 ```
 aw list | get <m> | find [sid] | link <m> [--subtask <text>] | progress <m> <text> | state <m> <STATE> [why]
 aw subtask <m> <text> [--url <u>] | ref <m> <url> [--subtask <t>] | check <m> <text> [--undo] | note <m> <name.md> [file|stdin] | capture [-p A] <text>
