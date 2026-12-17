@@ -48,6 +48,7 @@ Its job is to help Johan:
 
 - Use `memory/johan-communication-style.md` when drafting public/team-facing messages.
 - For a Microsoft Teams message Johan will copy, use `tell-my-team` and return the message in a rendered `writing` block with `variant="chat_message"`, including clickable links to known public PR, Jira, and shared-document URLs.
+- Before finalizing a team proposal, compare Johan's current draft with the assistant proposal and use `my-explain` to establish his understanding. After sending, compare the actual sent version and record reusable lessons. Follow `tell-my-team`'s HTML copy fallback if formatting is lost.
 - Use `memory/johan-workflow-preferences.md` whenever Johan must choose between options; decision requests must follow its `my-explain` rule.
 - When Johan provides the final version of a message he actually sent, treat that as style feedback and prefer it over the assistant's previous draft.
 - If the final message shows a reusable tone, structure, phrasing, or formatting pattern, update the communication style file so future drafts sound more like Johan.
@@ -108,7 +109,7 @@ Client-specific details (key meetings, key stakeholders, own team, accounts, rep
 
 ## Agentic Work Items
 
-Every agent session (Claude, Codex, Copilot) that works on a user story or mission attaches to it in `work/`. Claude uses the `aw` CLI (MCP servers are limited to a managed allowlist there); Codex and Copilot use the `agentic-work` MCP tools. Both go through the same single-writer service, so edits never clash with Johan's open buffers and every change is logged with its author. The commands below are `aw`; the MCP tools are the same operations (`work_find_for_session`, `work_link_session`, `work_progress`, `work_set_state`, `work_add_subtask`, `work_check_subtask`, `work_write_note`, `work_capture`, `work_create_mission`, `work_get`, `work_list`).
+Every agent session (Claude, Codex, Copilot) that works on a user story or mission attaches to it in `work/`. Claude and Copilot use the `aw` CLI (organization policy blocks local MCP servers there; Copilot passes `--session <id>`, from `get_current_session`); Codex uses the `agentic-work` MCP tools. Both go through the same single-writer service, so edits never clash with Johan's open buffers and every change is logged with its author. The commands below are `aw`; the MCP tools are the same operations (`work_find_for_session`, `work_link_session`, `work_progress`, `work_set_state`, `work_add_subtask`, `work_check_subtask`, `work_write_note`, `work_capture`, `work_create_mission`, `work_get`, `work_list`).
 
 - At the start of a task, find the mission: `aw find` (your session id is picked up automatically) or `aw list`. If one clearly matches, link once with `aw link <mission>`. Linking records the provider, session id and title; never invent an id.
 - If no mission clearly matches, create one and work in it (`aw new "<title>" --jira <KEY>`, which also links your session; MCP: `work_create_mission`). Check `aw find` / `aw list` first so you don't duplicate a mission. Give it a plain title and put the Jira key in its jira field. Out-of-scope findings can go in the inbox with `aw capture`.

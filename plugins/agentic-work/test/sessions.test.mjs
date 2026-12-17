@@ -163,3 +163,13 @@ test("sessions archived in their own app are flagged: Codex archived_sessions fo
   assert.equal(idx.get("codex", id).nativeArchived, false);
   assert.equal(idx.get("claude", cid).nativeArchived, false);
 });
+
+test("resolve finds a session's provider from its id, with or without the agent host prefix", () => {
+  const idx = new SessionIndex({ home: fakeHome().home });
+  const id = "11111111-2222-3333-4444-555555555555";
+  idx.get("copilot", id);
+  assert.deepEqual(idx.resolve(undefined, id), { provider: "copilot", id });
+  assert.deepEqual(idx.resolve("claude", `ahp-session:/${id}`), { provider: "copilot", id });
+  assert.equal(idx.resolve(undefined, "not-a-session"), null);
+  assert.deepEqual(idx.resolve("codex", "not-indexed-yet"), { provider: "codex", id: "not-indexed-yet" });
+});

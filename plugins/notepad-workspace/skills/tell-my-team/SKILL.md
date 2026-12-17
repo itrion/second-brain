@@ -7,6 +7,14 @@ Write a formatted message I can copy into Microsoft Teams.
 
 Use the current chat as source material. Interpret `$input` as the intention when present; otherwise infer the requested communication goal from the conversation.
 
+## Required communication skill
+
+Before writing or reviewing a message, load the installed `fullstack-dev-kit:tam-communication` skill (the TAM communication guidance Johan refers to as `tam-communicate`). Resolve its location from the active skill catalog rather than hardcoding a versioned cache path. Read its `SKILL.md`, required `references/security.md`, shared policy, and relevant knowledge-contract guidance, then follow its AUTHOR, REVIEW, or LEARN workflow, including the local knowledge resolver and final communication checklist.
+
+TAM communication governs message framing, audience fit, honesty, references, review feedback, learning consent, and sending boundaries. This skill adds Teams delivery, Johan's draft comparison, and `my-explain` before proposals or decisions. Apply explicit user instructions and confirmed audience preferences, including brief but self-contained messages for busy recipients. Use the rich-text delivery below instead of TAM's generic fenced-text fallback when formatting and clickable links are required. Follow TAM's mode-specific review outputs unless Johan requests one final message.
+
+Keep the shared policy in the companion skill; do not copy it here. If it is unavailable, search the installed skills by name and report the missing dependency instead of claiming its instructions were followed. Missing personalization data must not block drafting; use TAM's documented fallback.
+
 Examples:
 
 - `/tell-my-team this issue`
@@ -17,13 +25,15 @@ Examples:
 
 Follow this workflow:
 
-1. Identify the intended communication angle from `$input`.
-2. Extract only the relevant signal from the current chat.
-3. Write a standalone public-facing message for the team.
-4. Use Johan's communication style when available from `memory/johan-communication-style.md`.
-5. Do not mention local notes, private files, workspace folders, Copilot sessions, debug folders, internal memory files, or local paths.
-6. Do not include a preface, analysis, or explanation. Return only the Teams-ready message.
-7. Never use an em dash ("—") anywhere in the message. This is being written in Johan's name, and the em dash is a telltale sign of AI-generated text. Use a period, comma, or "and"/"since"/"which" instead, whatever reads most naturally.
+1. Use TAM communication to select the mode and frame the audience, channel, objective, necessary context, real urgency, and references. Resolve the relevant communication knowledge through its local resolver.
+2. Read Johan's current draft and relevant messages already sent, when available. Compare them with the latest assistant proposal before revising. Treat his edits as the current version and preserve intentional improvements. If the current unsent draft is inaccessible, request its text once and continue independent verification; never pretend the Teams connector can read the composer.
+3. If the message proposes an action, asks for a decision, or commits Johan to an approach, use `../my-explain/SKILL.md` first. Explain the problem, responsibilities, flow, evidence, uncertainty, trade-offs, and recommendation. Keep this explanation outside the message. A request to review or understand a draft is a review stage, not permission to skip ahead to a final message.
+4. Extract only relevant, verified context. Distinguish implemented behavior, historical proof, the proposed path, and decisions still open. Refresh time-sensitive claims before using them.
+5. Write a standalone team-facing message, using `memory/johan-communication-style.md` when available. Check links to concrete references: PRs, Jira items, workflows, proof runs, decision threads, documentation, and contacts. Link the first meaningful mention of each source; a linked PR does not replace a direct link to a specific proof or decision. Use verified `mailto:` links for contacts when helpful. Do not invent URLs.
+6. Do not mention local notes, private files, workspace folders, Copilot sessions, debug folders, internal memory files, or local paths inside the team-facing message.
+7. When Johan asks for the final copyable message, return only the message in the delivery format below. During review or explanation, provide the requested analysis and avoid presenting an unfinished draft as ready to send.
+8. Never use an em dash ("—") in the message. Use a period, comma, or conjunction.
+9. After sending, retrieve the actual sent message when accessible, or use the version Johan supplies. Compare proposal → user revision → sent version for changes in meaning, context, tone, links, formatting, and the ask. Record meaningful differences in the mission. Follow TAM's LEARN consent and scope rules before saving reusable preferences; an explicit request to remember something already supplies consent. Do not persist inferred patterns without confirmation, call an unsent draft a sent example, or require Johan to repeat a preference already recorded.
 
 ## Copy-ready delivery
 
@@ -41,7 +51,13 @@ Hi team,
 :::
 ```
 
-The fence above illustrates the syntax only. The actual answer must contain the writing block directly, not inside a fence. If this client does not render writing blocks, use its rich-text/HTML delivery capability where available; otherwise provide a rendered HTML file with a copy control that writes both `text/html` and `text/plain` to the clipboard. Do not claim a plain Markdown paste will retain formatting in Teams.
+The fence above illustrates the syntax only. The actual answer must contain the writing block directly, not inside a fence. Do not claim a writing block guarantees formatting across clients. If Johan reports lost formatting, provide the HTML copy page below instead of repeating the same unverified copy route.
+
+### HTML copy page
+
+Build an offline page with `python3 scripts/build_copy_page.py message.json <output.html>`. The JSON contains `title` and `html`, a message fragment using paragraphs, `<strong>` headings, lists, and `<a href="…">` links. The script embeds the fragment in `assets/copy-message.html`. Open the page in a browser and use **Copy formatted message**, then paste normally into Teams. It writes both `text/html` and `text/plain`; the plain fallback retains link URLs. The message remains editable in the page.
+
+Validate the generated page and clipboard behavior when the browser surface is available. If unavailable, state that limit; do not mark a real Teams paste as verified. Never send the message as a workaround for a copy problem without authorization.
 
 Default structure:
 

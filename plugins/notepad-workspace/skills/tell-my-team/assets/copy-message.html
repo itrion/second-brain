@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+body{margin:0;background:#f3f5f8;color:#182230;font:16px/1.5 system-ui,sans-serif}
+main{max-width:820px;margin:40px auto;padding:0 24px}
+header{margin-bottom:20px}h1{font-size:24px;margin:0 0 8px}
+button{padding:12px 18px;background:#2849a3;color:white;border:0;border-radius:8px;font:inherit;cursor:pointer}
+button:focus-visible,#message:focus-visible{outline:3px solid #718ae8;outline-offset:4px}
+#message{background:white;border:1px solid #d5dce5;border-radius:12px;padding:32px;font-family:Arial,sans-serif}
+#message p{margin:0 0 16px}a{color:#245ac0}#status{min-height:24px;margin:10px 0;color:#46536a}
+.hint{color:#46536a;margin:4px 0 20px;font-size:14px}
+</style>
+<main>
+<header><h1>__TITLE__</h1><p class="hint">Review or edit the message, copy it, then paste normally into Teams.</p>
+<button id="copy" type="button">Copy formatted message</button><p id="status" role="status" aria-live="polite"></p></header>
+<article id="message" contenteditable="true" aria-label="Message draft">__MESSAGE_HTML__</article>
+<p class="hint">Only the message is copied. This page works offline and does not send anything.</p>
+</main>
+<script>
+const message=document.getElementById('message');
+const status=document.getElementById('status');
+function payload(){
+  const fragment=message.cloneNode(true);
+  const plain=message.cloneNode(true);
+  plain.querySelectorAll('a[href]').forEach(a=>{if(a.textContent!==a.getAttribute('href'))a.append(' ('+a.getAttribute('href')+')')});
+  plain.querySelectorAll('br').forEach(e=>e.replaceWith('\n'));
+  plain.querySelectorAll('p,li').forEach(e=>e.append('\n\n'));
+  return {html:'<div style="font-family:Arial,sans-serif;font-size:14px">'+fragment.innerHTML+'</div>',text:plain.textContent.trim()};
+}
+document.getElementById('copy').addEventListener('click',async()=>{
+  const data=payload();
+  const selection=window.getSelection();
+  const saved=Array.from({length:selection.rangeCount},(_,i)=>selection.getRangeAt(i).cloneRange());
+  const range=document.createRange();range.selectNodeContents(message);
+  selection.removeAllRanges();selection.addRange(range);
+  let eventCopied=false;
+  const copyEvent=e=>{if(!e.clipboardData)return;e.preventDefault();e.clipboardData.setData('text/html',data.html);e.clipboardData.setData('text/plain',data.text);eventCopied=true};
+  document.addEventListener('copy',copyEvent);
+  let copied=false;
+  try{copied=document.execCommand('copy')&&eventCopied}catch(e){}
+  document.removeEventListener('copy',copyEvent);
+  selection.removeAllRanges();saved.forEach(r=>selection.addRange(r));
+  if(!copied&&navigator.clipboard&&window.ClipboardItem){
+    try{await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([data.html],{type:'text/html'}),'text/plain':new Blob([data.text],{type:'text/plain'})})]);copied=true}catch(e){}
+  }
+  if(copied){status.textContent='Copied with formatting and links. Paste normally into Teams.'}
+  else{selection.removeAllRanges();selection.addRange(range);status.textContent='Automatic copy was blocked. The message is selected. Use your browser’s Copy command, then paste into Teams.'}
+});
+</script>
+</html>

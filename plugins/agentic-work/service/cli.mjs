@@ -15,6 +15,7 @@ const HELP = `aw — update Johan's work items (missions and inbox)
   aw get <mission>                      full mission Markdown
   aw find [session-id]                  missions linked to / suggested for a session (default: yours)
   aw link <mission> [--subtask <text>]  link your session to a mission (optionally to one of its subtasks)
+  aw unlink <mission> --session <id>    remove a session linked by mistake
   aw progress <mission> <text…>         append a one-line progress entry
   aw state <mission> <STATE> [why…]     change business state (${STATES.join(" ")})
   aw subtask <mission> <text…> [--url <url>]  add a subtask (with its PR/Jira/doc link)
@@ -51,7 +52,7 @@ if (!ROOT) die("no work root: pass --root, set AGENTIC_WORK_ROOT, or run install
 
 // Who is calling: explicit flags win, then the provider's own session env var.
 const detect = () => {
-  if (flags.session) return { provider: flags.provider || "claude", session_id: flags.session };
+  if (flags.session) return { provider: flags.provider, session_id: flags.session };
   const e = process.env;
   if (e.CLAUDE_CODE_SESSION_ID) return { provider: "claude", session_id: e.CLAUDE_CODE_SESSION_ID };
   if (e.CODEX_THREAD_ID) return { provider: "codex", session_id: e.CODEX_THREAD_ID };
@@ -88,8 +89,13 @@ const COMMANDS = {
   },
   link: async () => {
     need(1, "link <mission>");
-    if (!me.session_id || !me.provider) die("can't tell which session you are; pass --provider and --session");
+    if (!me.session_id) die("can't tell which session you are; pass --session <id> (and --provider if aw can't find it)");
     return tools.work_link_session({ mission: rest[0], ...(flags.subtask !== undefined ? { subtask: flags.subtask } : {}), ...me });
+  },
+  unlink: async () => {
+    need(1, "unlink <mission> --session <id>");
+    if (!flags.session) die("usage: aw unlink <mission> --session <id>");
+    return tools.work_unlink_session({ mission: rest[0], session_id: flags.session });
   },
   progress: async () => { need(2, "progress <mission> <text…>"); return tools.work_progress({ mission: rest[0], text: text(1), ...me }); },
   state: async () => {
@@ -110,7 +116,7 @@ const COMMANDS = {
   new: async () => {
     need(1, "new <title…>");
     const r = await tools.work_create_mission({ title: text(0), ...(flags.jira ? { jira: flags.jira } : {}), ...me });
-    if (me.session_id && me.provider) await tools.work_link_session({ mission: r.id, ...me });
+    if (me.session_id) await tools.work_link_session({ mission: r.id, ...me });
     return flags.json ? r : r.id;
   },
   capture: async () => {

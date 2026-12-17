@@ -8,6 +8,34 @@ import fs from "node:fs";
 import path from "node:path";
 import { JIRA_RE } from "./core.mjs";
 
+// VS Code agent host session id -> Copilot SDK session id, read from the agent host log.
+const AGENT_HOST_LOGS = path.join(process.env.HOME || "", "Library/Application Support/Code/logs");
+const sdkIds = new Map();
+function copilotSdkId(id) {
+  if (!/^[0-9a-f-]{36}$/.test(id)) return null;
+  if (sdkIds.has(id)) return sdkIds.get(id);
+  let found = null;
+  try {
+    // Newest agent host logs first; most log folders (other windows, restarts) have none.
+    const logs = fs.readdirSync(AGENT_HOST_LOGS)
+      .map((d) => path.join(AGENT_HOST_LOGS, d, "agenthost.log"))
+      .flatMap((f) => { try { return [{ f, t: fs.statSync(f).mtimeMs }]; } catch { return []; } })
+      .sort((a, b) => b.t - a.t).slice(0, 3);
+    const res = [
+      new RegExp(`\\[Copilot:${id}\\][^\\n]*sdkSessionId=([0-9a-f-]{36})`),
+      new RegExp(`\\[Copilot:([0-9a-f-]{36})\\][^\\n]*configuration=ahp-session:/${id}`),
+    ];
+    for (const { f } of logs) {
+      let text;
+      try { text = fs.readFileSync(f, "utf8"); } catch { continue; }
+      for (const re of res) { const m = text.match(re); if (m && m[1] !== id) { found = m[1]; break; } }
+      if (found) break;
+    }
+  } catch { /* no VS Code logs */ }
+  if (found) sdkIds.set(id, found);
+  return found;
+}
+
 const DAY = 86400000;
 const ts = (v) => (v ? (typeof v === "number" ? v : Date.parse(v)) || 0 : 0);
 const clip = (s, n = 90) => (s ? String(s).replace(/\s+/g, " ").trim().slice(0, n) : null);
@@ -178,6 +206,22 @@ export class SessionIndex {
     this.hookLog = hookLog || path.join(home, ".local/state/agentic-work/hook-events.jsonl");
     this.tail = new Tail();
     this.sessions = new Map(); // `${provider}:${id}` -> session
+  }
+
+  /** Find a session by id when the caller may not know its provider, or knows it by another
+   *  id. VS Code's agent host shows Copilot sessions as `ahp-session:/<id>`, while Copilot
+   *  stores them under the SDK session id; the agent host log maps one to the other. */
+  resolve(provider, rawId) {
+    const id = String(rawId || "").trim().replace(/^(agent-host-session:\/\/ahp-session\/|ahp-session:\/)/, "");
+    if (!id) return null;
+    if (provider && this.sessions.has(`${provider}:${id}`)) return { provider, id };
+    for (const k of this.sessions.keys()) {
+      const i = k.indexOf(":");
+      if (k.slice(i + 1) === id) return { provider: k.slice(0, i), id };
+    }
+    const sdk = copilotSdkId(id);
+    if (sdk) return { provider: "copilot", id: sdk };
+    return provider ? { provider, id } : null;
   }
 
   get(provider, id) {

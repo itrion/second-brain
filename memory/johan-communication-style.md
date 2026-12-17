@@ -18,6 +18,7 @@ When Johan provides a final message he actually sent, treat it as stronger evide
 
 - Be proactive in requests to other people: anticipate the recipient's next practical question and include the information needed to act in the first message. If asking for access, provide the exact people and email addresses, scope, and duration when available; do not offer to send essential details later.
 - Direct but conversational.
+- Adapt length to the recipients' availability, using the audience preferences in `client.md`. For busy stakeholders, write a short, self-contained message with the minimum context needed to understand the issue, why it matters, and the proposed action or decision. Link supporting detail; preserve essential context in the message itself.
 - Writes in first person when sharing personal context: `Today I had a conversation...`.
 - Names the person or team involved when it adds useful context.
 - Uses short introductory framing before bullets.
@@ -34,6 +35,9 @@ When Johan provides a final message he actually sent, treat it as stronger evide
 ## Message Shape
 
 - Deliver Teams drafts in a Fixgram-style `:::writing{variant="chat_message" ...}` block so Johan can use the rendered copy control. Preserve bold text and descriptive clickable links to PRs, Jira items, and shared documents. Never return only plain text or raw Markdown when he asks for a message to copy into Teams.
+- Before finalizing a message, compare Johan's current draft and relevant sent messages with the assistant proposal. Preserve his intentional edits. For proposals and decisions, explain the approach with `my-explain` before presenting a final message. After sending, compare the actual sent version and update reusable preferences as part of continuous improvement.
+- Link specific evidence and operational references, including workflows, proof runs, decision threads, catalog documentation, and verified contact addresses. Linked PR numbers alone are insufficient when the message relies on those other references.
+- His 2026-12-17 unsent Agent Registry draft favors a short `Hi team` opener and separate short sections (`What changed`, `Why it matters`, `Current issue`, `Proposed path`). Treat this as draft feedback, not a confirmed sent example. Formatting was still lost through the writing-card copy path; use the HTML copy fallback when that happens.
 
 Preferred shape for a Teams-style note:
 

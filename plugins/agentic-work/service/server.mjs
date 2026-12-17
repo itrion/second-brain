@@ -90,6 +90,7 @@ const server = net.createServer((sock) => {
   conn.onRequest("work/writeNote", (p) => store.writeNote(p.mission, p.name, p.content, who(p)));
   conn.onRequest("work/ackSession", (p) => store.ackSession(p.provider, p.id, who(p)));
   conn.onRequest("work/archiveSession", (p) => store.archiveSession(p.provider, p.id, who(p), { archive: p.archive !== false }));
+  conn.onRequest("work/resolveSession", (p) => store.sessions.resolve(p.provider, p.id));
   conn.onRequest("work/linkSession", (p) => store.linkSession(p.mission, p.provider, p.id, who(p), p.subtask));
   conn.onRequest("work/unlinkSession", (p) => store.updateMission(p.mission, { type: "unlinkSession", sessionId: p.id }, who(p)));
   conn.onRequest("work/getMission", (p) => {

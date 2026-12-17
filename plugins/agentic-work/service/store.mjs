@@ -372,6 +372,9 @@ export class WorkStore extends EventEmitter {
   }
 
   async linkSession(missionId, provider, id, actor = "human", subtask) {
+    const r = this.sessions.resolve(provider, id);
+    if (!r) throw new Error(`no session ${id} in the local index; pass its provider too`);
+    ({ provider, id } = r);
     const s = this.sessions.get(provider, id);
     const op = { type: "linkSession", session: { provider, id, client: s.client, title: s.title } };
     if (subtask !== undefined) op.subtask = subtask ? this.resolveSubtask(missionId, subtask) : null;
