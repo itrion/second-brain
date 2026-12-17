@@ -43,7 +43,7 @@ It should usually include:
 
 ## Default Workflow
 
-1. Start from `work/`: what changed since the last working day in `work/.changes.jsonl` and mission progress lines, plus what is `INPROGRESS`, `BLOCKED` or `NEXT` today.
+1. Start from `work/`: what changed since the last working day in `work/.changes.jsonl` and mission progress lines, plus what is `INPROGRESS` or `BLOCKED` today, and the top of `INBOX` (it is ordered by hand).
 2. Pull only recent meeting and work-session context that changes today's message.
 3. Prefer the last 1-3 days unless the user asks for a broader window.
 4. Write a concise standup draft in Markdown/plain text.

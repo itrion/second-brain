@@ -32,7 +32,7 @@ test("cli: Claude-style agent records work through `aw`, attributed to its sessi
   conn.close();
 
   const claude = { env: { CLAUDE_CODE_SESSION_ID: SID } };
-  assert.match(ok(["list"], claude), new RegExp(`^${mission}  NEXT`));
+  assert.match(ok(["list"], claude), new RegExp(`^${mission}  INBOX`));
   ok(["link", mission], claude);
   ok(["subtask", mission, "Outline", "view"], claude);
   ok(["progress", mission, "CLI", "works"], claude);

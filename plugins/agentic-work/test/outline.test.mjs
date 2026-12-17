@@ -18,7 +18,7 @@ function snap() {
       { id: "old", title: "Install tools", state: "DONE", order: 5, tags: [], jira: [], created: "2026-12-01",
         subtasks: { done: 1, total: 1 }, subtaskList: [{ text: "Hooks", done: true }], sessions: [S("s4", "offline", "Install and verify")] },
     ],
-    inbox: [{ key: "i1", line: 2, title: "Call Alex", state: "NEXT", jira: [], tags: [] }],
+    inbox: [{ key: "i1", line: 2, title: "Call Alex", state: "INBOX", jira: [], tags: [] }],
     sessions: [
       { ...S("s1", "needs-input", "Review install script"), missions: ["aws"] },
       { ...S("s5", "unread", "Renderer spike"), missions: ["pay"] },
@@ -108,7 +108,7 @@ test("outline: a BLOCKED mission shows why under its title, even folded", () => 
   const head = lineOf(r, (x) => x.head && x.id === "pay");
   const lines = r.text.split("\n");
   assert.match(lines[head - 1], /^BLOCKED \(1\)$/);
-  assert.match(lines[head + 1], /^ {4}blocked by: waiting on DNS fix {3}· codex:01a2 · 2026-12-15 10:00$/);
+  assert.equal(lines[head + 1], "    blocked by: waiting on DNS fix");
   assert.equal(o.parentIndex(r.refs, head + 1), head);
 });
 
@@ -152,4 +152,18 @@ test("titles show without the mission's own issue key", () => {
   assert.equal(showTitle({ title: "Fix ABC-12 later", jira: ["ABC-12"] }), "Fix ABC-12 later");
   assert.equal(showTitle({ title: "PAY-1", jira: ["PAY-1"] }), "PAY-1");
   assert.equal(showTitle({ title: "PAY-2 other", jira: ["PAY-1"] }), "PAY-2 other");
+});
+
+test("outline: a long blocked-by reason is cut to one line", () => {
+  const long = "Waiting for an owner of the-ci-service-principal to add the GitHub OIDC federated credential for environment:performance";
+  const m = { id: "b", title: "Blocked one", state: "BLOCKED", jira: [], order: 1, tags: [], subtasks: { done: 0, total: 0 }, subtaskList: [], sessions: [], links: [], blockedBy: { text: long, actor: "codex", at: "x" } };
+  const line = o.render({ missions: [m], inbox: [], sessions: [], attention: [], hidden: { helper: 0, test: 0 } }, { now }).text.split("\n").find((l) => l.includes("blocked by"));
+  assert.ok(line.length <= 95 && line.endsWith("…"), line);
+});
+
+test("legacy NEXT reads as INBOX", async () => {
+  const { parseMission, parseInbox, normState } = await import("../service/core.mjs");
+  assert.equal(parseMission("---\ntitle: T\nstate: NEXT\n---\n", "t").state, "INBOX");
+  assert.equal(parseInbox("# Inbox\n\n- NEXT Old item\n")[0].state, "INBOX");
+  assert.equal(normState("next"), "INBOX");
 });

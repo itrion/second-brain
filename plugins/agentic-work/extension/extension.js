@@ -15,9 +15,9 @@ const SCHEME = "agentic-work";
 const DEV = process.env.AGENTIC_WORK_DEV || null;
 const OUTLINE_URI = vscode.Uri.parse(`${SCHEME}:/Agentic Work.agentic-outline`);
 const SERVICE_DIR = path.join(__dirname, "..", "service");
-const STATE_KEYS = { i: "INBOX", n: "NEXT", p: "INPROGRESS", f: "FOLLOWING", b: "BLOCKED", l: "LATER", s: "SOME_DAY", d: "DONE", w: "WONT" };
+const STATE_KEYS = { i: "INBOX", p: "INPROGRESS", f: "FOLLOWING", b: "BLOCKED", l: "LATER", s: "SOME_DAY", d: "DONE", w: "WONT" };
 const REASON_STATES = ["BLOCKED", "FOLLOWING", "WONT"];
-const CYCLE = ["INBOX", "NEXT", "INPROGRESS", "FOLLOWING", "BLOCKED", "DONE"];
+const CYCLE = ["INBOX", "INPROGRESS", "FOLLOWING", "BLOCKED", "DONE"];
 
 let conn, root, snap = { missions: [], inbox: [], sessions: [], attention: [] };
 let outlineRefs = [], showDone = false, showOthers = false, showArchived = false, statusItem;

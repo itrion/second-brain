@@ -2,7 +2,10 @@
 // Pure functions: parse text -> model, and compute minimal text edits for operations.
 // No dependencies; the frontmatter parser supports only the subset this format uses.
 
-export const ACTIVE_STATES = ["INBOX", "NEXT", "INPROGRESS", "FOLLOWING", "BLOCKED", "LATER", "SOME_DAY"];
+export const ACTIVE_STATES = ["INBOX", "INPROGRESS", "FOLLOWING", "BLOCKED", "LATER", "SOME_DAY"];
+// NEXT was merged into INBOX (2026-12-17). Old files and older agents may still say NEXT.
+const LEGACY_STATES = { NEXT: "INBOX" };
+export const normState = (s) => { const u = String(s ?? "").toUpperCase(); return LEGACY_STATES[u] || u; };
 export const DONE_STATES = ["DONE", "WONT"];
 export const STATES = [...ACTIVE_STATES, ...DONE_STATES];
 export const PRIORITIES = ["A", "B", "C"];
@@ -178,7 +181,7 @@ export function parseMission(text, id) {
     kind: "mission",
     id: data.id || id,
     title,
-    state: STATES.includes(String(data.state).toUpperCase()) ? String(data.state).toUpperCase() : "INBOX",
+    state: STATES.includes(normState(data.state)) ? normState(data.state) : "INBOX",
     priority: PRIORITIES.includes(data.priority) ? data.priority : null,
     tags: [].concat(data.tags || []),
     jira,
@@ -204,7 +207,7 @@ function lastReason(progress, state) {
   return null;
 }
 
-export function newMissionText({ id, title, state = "NEXT", order = null, tags = [], jira = null, created, body = "" }) {
+export function newMissionText({ id, title, state = "INBOX", order = null, tags = [], jira = null, created, body = "" }) {
   return serializeFrontmatter({ id, title, state, order, tags, jira, created }) +
     `\n${body ? body.trim() + "\n\n" : ""}## Subtasks\n\n## Progress\n`;
 }
@@ -218,13 +221,13 @@ export function parseInbox(text) {
   const items = [];
   text.split("\n").forEach((line, lineNo) => {
     const m = INBOX_LINE.exec(line);
-    if (!m || !STATES.includes(m[1])) return;
+    if (!m || !STATES.includes(normState(m[1]))) return;
     const title = m[3];
     items.push({
       kind: "inbox",
       key: inboxKey(title),
       line: lineNo,
-      state: m[1],
+      state: normState(m[1]),
       priority: m[2] || null,
       title,
       tags: m[4] ? m[4].split(":").filter(Boolean) : [],
@@ -309,7 +312,7 @@ const checkUrl = (u) => {
 export function missionEdits(text, op, { actor = "human", now } = {}) {
   switch (op.type) {
     case "setState": {
-      const state = String(op.state).toUpperCase();
+      const state = normState(op.state);
       if (!STATES.includes(state)) throw new Error(`unknown state ${op.state}`);
       needReason(state, op.note);
       const edits = [frontmatterEdit(text, (d) => { d.state = state; })];
@@ -417,7 +420,7 @@ export function inboxEdits(text, key, op) {
   }
   const next = { ...item };
   switch (op.type) {
-    case "setState": next.state = String(op.state).toUpperCase(); if (!STATES.includes(next.state)) throw new Error(`unknown state ${op.state}`); needReason(next.state, op.note); break;
+    case "setState": next.state = normState(op.state); if (!STATES.includes(next.state)) throw new Error(`unknown state ${op.state}`); needReason(next.state, op.note); break;
     case "setPriority": next.priority = op.priority; break;
     case "setTitle": next.title = op.title; break;
     case "remove": return [{ start, end: Math.min(end + 1, text.length), newText: "" }];

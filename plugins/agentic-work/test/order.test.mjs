@@ -14,9 +14,9 @@ function store() {
 }
 const legacy = (root, dir, title, priority, created) => {
   fs.mkdirSync(path.join(root, "missions", dir), { recursive: true });
-  fs.writeFileSync(path.join(root, "missions", dir, "mission.md"), `---\nid: ${dir}\ntitle: ${title}\nstate: NEXT\n${priority ? `priority: ${priority}\n` : ""}created: ${created}\n---\n\n## Subtasks\n\n## Progress\n`);
+  fs.writeFileSync(path.join(root, "missions", dir, "mission.md"), `---\nid: ${dir}\ntitle: ${title}\nstate: INBOX\n${priority ? `priority: ${priority}\n` : ""}created: ${created}\n---\n\n## Subtasks\n\n## Progress\n`);
 };
-const ids = (s) => s.sortedMissions("NEXT").map((m) => m.dir);
+const ids = (s) => s.sortedMissions("INBOX").map((m) => m.dir);
 
 test("order: first seed keeps the old priority order; move rewrites one mission only", async () => {
   const { root, store: s } = store();
@@ -45,15 +45,15 @@ test("order: first seed keeps the old priority order; move rewrites one mission 
 });
 
 test("order: inbox items swap with their same-state neighbour", () => {
-  const text = "# Inbox\n\n- NEXT One\n- LATER Elsewhere\n- NEXT Two\n";
+  const text = "# Inbox\n\n- INBOX One\n- LATER Elsewhere\n- INBOX Two\n";
   const [one, , two] = parseInbox(text);
   const t = applyEdits(text, inboxEdits(text, two.key, { type: "move", dir: -1 }));
-  assert.equal(t, "# Inbox\n\n- NEXT Two\n- LATER Elsewhere\n- NEXT One\n");
+  assert.equal(t, "# Inbox\n\n- INBOX Two\n- LATER Elsewhere\n- INBOX One\n");
   assert.deepEqual(inboxEdits(text, one.key, { type: "move", dir: -1 }), [], "top item stays");
 });
 
 test("blocked by: the reason of the latest move to BLOCKED", () => {
-  let t = newMissionText({ id: "m", title: "M", state: "NEXT", created: "2026-12-15" });
+  let t = newMissionText({ id: "m", title: "M", state: "INBOX", created: "2026-12-15" });
   const run = (op, actor) => { t = applyEdits(t, missionEdits(t, op, { actor, now: Date.parse("2026-12-15T10:00:00") })); };
   run({ type: "setState", state: "BLOCKED", note: "waiting on DNS" }, "human");
   run({ type: "appendProgress", text: "pinged platform team" }, "codex:01a2");

@@ -155,7 +155,7 @@ test("service: mission folders start with their date; old date-less folders get 
   const home = fs.mkdtempSync("/tmp/aw-qhome-");
   // A mission from before dated folders.
   fs.mkdirSync(path.join(root, "missions", "old-thing"), { recursive: true });
-  fs.writeFileSync(path.join(root, "missions", "old-thing", "mission.md"), "---\nid: old-thing\ntitle: Old thing\nstate: NEXT\ncreated: 2026-12-11\n---\n\n## Subtasks\n\n## Progress\n");
+  fs.writeFileSync(path.join(root, "missions", "old-thing", "mission.md"), "---\nid: old-thing\ntitle: Old thing\nstate: INBOX\ncreated: 2026-12-11\n---\n\n## Subtasks\n\n## Progress\n");
   fs.writeFileSync(path.join(root, "missions", "old-thing", "evidence.md"), "keep\n");
   const { conn } = await connect(root, { home, nodePath: process.execPath });
   t.after(async () => { try { await conn.request("work/shutdown", {}); } catch {} });

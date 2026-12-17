@@ -4,7 +4,7 @@
 const vscode = require("vscode");
 const crypto = require("crypto");
 
-const COLUMNS = ["INBOX", "NEXT", "INPROGRESS", "FOLLOWING", "BLOCKED", "LATER", "DONE"];
+const COLUMNS = ["INBOX", "INPROGRESS", "FOLLOWING", "BLOCKED", "LATER", "DONE"];
 let panel = null;
 let actions = null;
 let last = null;

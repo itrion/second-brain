@@ -243,7 +243,7 @@ export class WorkStore extends EventEmitter {
     return { seeded: list.length };
   }
 
-  async createMission({ title, state = "NEXT", tags = [], jira = null, body = "" }, actor = "human") {
+  async createMission({ title, state = "INBOX", tags = [], jira = null, body = "" }, actor = "human") {
     if (!title?.trim()) throw new Error("title is empty");
     const created = localDate();
     const base = `${created}-${slugify(title)}`;
@@ -280,7 +280,7 @@ export class WorkStore extends EventEmitter {
     const item = this.inbox.find((i) => i.key === key);
     if (!item) throw new Error(`inbox item not found: ${key}`);
     const { id } = await this.createMission({
-      title: item.title, state: item.state === "INBOX" ? "NEXT" : item.state, tags: item.tags,
+      title: item.title, state: item.state, tags: item.tags,
       jira: item.jira[0] || null,
     }, actor);
     await this.updateInbox(key, { type: "remove" }, actor);

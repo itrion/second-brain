@@ -13,7 +13,7 @@
 // col 0 fold mark (or "-" for inbox), col 2 title. There is no priority: order is set by hand
 // (Shift+↑/↓) and the top of a section is the most important.
 
-const SECTION_ORDER = ["BLOCKED", "INPROGRESS", "NEXT", "FOLLOWING", "INBOX", "LATER", "SOME_DAY", "DONE", "WONT"];
+const SECTION_ORDER = ["BLOCKED", "INPROGRESS", "FOLLOWING", "INBOX", "LATER", "SOME_DAY", "DONE", "WONT"];
 const CLOSED = ["DONE", "WONT"];
 // Session status as a short word; the extension colours the ones that need you.
 const STATUS_WORD = {
@@ -141,7 +141,8 @@ function render(snap, {
     const ref = { kind: "mission", id: it.id };
     push(...withLinks(`${ind}${!hasChildren ? " " : opened ? "▾" : "▸"} ${label}${pad(showTitle(it), TITLE_W - label.length)}${cells((it.jira || []).join(","), subs, dot, need)}`, { ...ref, head: true, dim: closed, section }, it.links));
     // Why it is blocked, always visible (the reason given when it moved to BLOCKED).
-    if (it.state === "BLOCKED" && it.blockedBy) push(`${ind}    blocked by: ${it.blockedBy.text}   · ${it.blockedBy.actor} · ${it.blockedBy.at}`, { ...ref, blocked: true });
+    // One line, cut to the row grid: a hint of what blocks it; the mission file has the full reason.
+    if (it.state === "BLOCKED" && it.blockedBy) push(pad(`${ind}    blocked by: ${String(it.blockedBy.text).replace(/\s+/g, " ")}`, ROW_W).trimEnd(), { ...ref, blocked: true });
     if (!opened) return;
     if (missionSessions.length) {
       push(`${ind}    Sessions`, { ...ref, group: "sessions" });

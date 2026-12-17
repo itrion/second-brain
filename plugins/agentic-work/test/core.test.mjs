@@ -6,13 +6,13 @@ import {
 } from "../service/core.mjs";
 
 const NOW = "2026-12-11T13:30:00";
-const base = () => newMissionText({ id: "alpha", title: "Alpha: review PRs", state: "NEXT", order: 30, tags: ["cp"], jira: "ABC-123", created: "2026-12-11", body: "Goal: something." });
+const base = () => newMissionText({ id: "alpha", title: "Alpha: review PRs", state: "INBOX", order: 30, tags: ["cp"], jira: "ABC-123", created: "2026-12-11", body: "Goal: something." });
 const run = (text, op, actor = "claude:abc") => applyEdits(text, missionEdits(text, op, { actor, now: NOW }));
 
 test("new mission round-trips through the parser", () => {
   const m = parseMission(base(), "alpha");
   assert.equal(m.title, "Alpha: review PRs");
-  assert.equal(m.state, "NEXT");
+  assert.equal(m.state, "INBOX");
   assert.equal(m.order, 30);
   assert.equal(m.priority, null);
   assert.deepEqual(m.tags, ["cp"]);
@@ -24,8 +24,8 @@ test("setState rewrites frontmatter and logs progress with actor", () => {
   const m = parseMission(t, "alpha");
   assert.equal(m.state, "INPROGRESS");
   assert.match(m.lastProgress, /\(claude:abc\) State → INPROGRESS: picked up/);
-  const quiet = parseMission(run(base(), { type: "setState", state: "NEXT" }), "alpha");
-  assert.equal(quiet.state, "NEXT");
+  const quiet = parseMission(run(base(), { type: "setState", state: "INBOX" }), "alpha");
+  assert.equal(quiet.state, "INBOX");
   assert.doesNotMatch(quiet.lastProgress || "", /State →/, "no reason, no progress line");
   assert.ok(t.includes("Goal: something."), "body preserved");
 });
@@ -38,7 +38,7 @@ test("BLOCKED, FOLLOWING and WONT need a reason", () => {
   const m = parseMission(run(base(), { type: "setState", state: "BLOCKED", note: "DNS outage" }), "alpha");
   assert.equal(m.state, "BLOCKED");
   assert.match(m.lastProgress, /State → BLOCKED: DNS outage/);
-  const inbox = "# Inbox\n\n- NEXT Something\n";
+  const inbox = "# Inbox\n\n- INBOX Something\n";
   const key = parseInbox(inbox)[0].key;
   assert.throws(() => inboxEdits(inbox, key, { type: "setState", state: "WONT" }), /needs a reason/);
   assert.match(applyEdits(inbox, inboxEdits(inbox, key, { type: "setState", state: "WONT", note: "dup" })), /- WONT Something/);
@@ -66,7 +66,7 @@ test("a blank line stays between sections after appends to an empty section", ()
 });
 
 test("sections are created when missing, and human text is preserved", () => {
-  const t0 = "---\ntitle: Bare\nstate: NEXT\n---\n\nSome notes I typed.\n";
+  const t0 = "---\ntitle: Bare\nstate: INBOX\n---\n\nSome notes I typed.\n";
   const t = run(t0, { type: "appendProgress", text: "hello" });
   assert.ok(t.includes("Some notes I typed.\n"));
   assert.match(t, /## Progress\n\n- 2026-12-11 13:30 \(claude:abc\) hello\n$/);
@@ -104,7 +104,7 @@ test("frontmatter serializer quotes values that would break YAML", () => {
 });
 
 test("inbox parse, edit, add, remove", () => {
-  const text = "# Inbox\n\n- NEXT [#A] Fix json block ABC-436412 :cp:md:\n- LATER Install rancher\n";
+  const text = "# Inbox\n\n- INBOX [#A] Fix json block ABC-436412 :cp:md:\n- LATER Install rancher\n";
   const items = parseInbox(text);
   assert.equal(items.length, 2);
   assert.deepEqual(items[0].jira, ["ABC-436412"]);
@@ -112,7 +112,7 @@ test("inbox parse, edit, add, remove", () => {
   let t = applyEdits(text, inboxEdits(text, items[1].key, { type: "setState", state: "DONE" }));
   assert.match(t, /- DONE Install rancher/);
   t = applyEdits(t, inboxEdits(t, items[0].key, { type: "setPriority", priority: "C" }));
-  assert.match(t, /- NEXT \[#C\] Fix json block/);
+  assert.match(t, /- INBOX \[#C\] Fix json block/);
   t = applyEdits(t, [inboxAddEdit(t, { title: "Capture idea", priority: "B" })]);
   assert.match(t, /- INBOX \[#B\] Capture idea\n$/);
   const key = parseInbox(t).find((i) => i.title === "Install rancher").key;

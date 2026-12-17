@@ -51,9 +51,9 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     await cursorOn((r) => r.kind === "inbox");
     await commands.promote();
     const mission = await until(() => getSnap().missions.find((m) => m.title.includes("json block")));
-    step("promote", mission && mission.state === "NEXT" && mission.jira.includes("ABC-436412"));
+    step("promote", mission && mission.state === "INBOX" && mission.jira.includes("ABC-436412"));
 
-    // 4. Shift+→ moves NEXT -> INPROGRESS; Shift+↓ moves it below the next INPROGRESS mission
+    // 4. Shift+→ moves INBOX -> INPROGRESS; Shift+↓ moves it below the next INPROGRESS mission
     // (order is set by hand). The cursor stays on the item.
     const other = await call("work/createMission", { title: "Second mission", state: "INPROGRESS" });
     await until(() => getSnap().missions.find((m) => m.id === other.id));
