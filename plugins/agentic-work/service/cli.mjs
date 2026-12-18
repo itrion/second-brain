@@ -20,7 +20,8 @@ const HELP = `aw — update Johan's work items (missions and inbox)
   aw state <mission> <STATE> [why…]     change business state (${STATES.join(" ")})
   aw subtask <mission> <text…> [--url <url>]  add a subtask (with its PR/Jira/doc link)
   aw ref <mission> <url> [--subtask <text>]   attach a link to the mission or one of its subtasks
-  aw check <mission> <text…> [--undo]   tick (or untick) the subtask containing <text>
+  aw state <mission> <STATE> [why…] --subtask <text>   set a subtask keyword (OPEN INPROGRESS FOLLOWING BLOCKED DONE WONT)
+  aw check <mission> <text…> [--undo]   mark DONE (or open again) the subtask containing <text>
   aw note <mission> <name.md> [file]    write a note in the mission folder (content from file or stdin)
   aw capture <text…>                    capture a small item in the inbox
   aw history [mission]                  recent changes (newest first) with their version ids
@@ -102,8 +103,13 @@ const COMMANDS = {
   },
   progress: async () => { need(2, "progress <mission> <text…>"); return tools.work_progress({ mission: rest[0], text: text(1), ...me }); },
   state: async () => {
-    need(2, "state <mission> <STATE> [why…]   (why is required for BLOCKED, FOLLOWING, WONT)");
+    need(2, "state <mission> <STATE> [why…] [--subtask <text>]   (why is required for BLOCKED, FOLLOWING, WONT)");
     const state = rest[1].toUpperCase();
+    if (flags.subtask !== undefined) {
+      const SUB = ["INPROGRESS", "FOLLOWING", "BLOCKED", "DONE", "WONT"];
+      if (state !== "OPEN" && !SUB.includes(state)) die(`unknown subtask state ${rest[1]}; one of OPEN ${SUB.join(" ")}`);
+      return tools.work_set_subtask_state({ mission: rest[0], text: flags.subtask, state: state === "OPEN" ? undefined : state, note: text(2) || undefined, ...me });
+    }
     if (!STATES.includes(state)) die(`unknown state ${rest[1]}; one of ${STATES.join(" ")}`);
     return tools.work_set_state({ mission: rest[0], state, note: text(2) || undefined, ...me });
   },

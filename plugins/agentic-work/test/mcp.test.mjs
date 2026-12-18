@@ -47,7 +47,7 @@ test("mcp: an agent lists, links, records progress and state, writes a note", as
   await call("work_write_note", { mission, name: "design notes", content: "# Design\n\nSingle writer." });
   const text = await call("work_get", { mission });
   assert.match(text, /state: INPROGRESS/);
-  assert.match(text, /- \[x\] Outline view/);
+  assert.match(text, /- DONE Outline view/);
   assert.match(text, /\(claude:34ed69b3\) Service tests green/);
   assert.match(text, /\(claude-code\) State → INPROGRESS: build started/);
   assert.match(text, /id: 34ed69b3-0f73-47a6-a03a-a3f3ee02f1f3/);

@@ -65,10 +65,10 @@ test("outline: an open mission shows Sessions before Subtasks; a subtask's sessi
   assert.ok(!lines.slice(sess, subs).some((l) => l.includes("Outline folding")), "subtask session is not at mission level");
   r = o.render(snap(), { now, open: new Map([["aws", true]]), subOpen: new Map([SUBS_OPEN]) });
   lines = r.text.split("\n");
-  assert.match(lines[lineOf(r, (x) => x.subText === "Chat panel")], /^ {6}▸ \[ \] Chat panel {2}· 1 session +↗ 1$/);
+  assert.match(lines[lineOf(r, (x) => x.subText === "Chat panel")], /^ {6}▸ {12}Chat panel {2}· 1 session +↗ 1$/);
   r = o.render(snap(), { now, open: new Map([["aws", true]]), subOpen: new Map([SUBS_OPEN, [k, true]]) });
   const i = lineOf(r, (x) => x.parentSub === "Chat panel");
-  assert.match(r.text.split("\n")[i], /^ {12}running +Outline folding/);
+  assert.match(r.text.split("\n")[i], /^ {19}running +Outline folding/);
   // A blank line closes an open mission, so the next one never looks nested.
   assert.equal(r.text.split("\n")[lineOf(r, (x) => x.head && x.id === "pay") - 1], "");
 });
@@ -222,12 +222,12 @@ test("fold levels: 1 missions, 2 Sessions only, 3 Subtasks with earlier done fol
   assert.match(at(4), /done 1\b/);
 });
 
-test("why-lines stop before the subtask counter column", () => {
+test("why-lines reach at most the end of the subtask counter column", () => {
   const s = snap();
   Object.assign(s.missions[1], { state: "FOLLOWING", waitingOn: { text: "x".repeat(200), actor: "human", at: "x" } });
   const r = o.render(s, { now });
   const head = lineOf(r, (x) => x.head && x.id === "pay");
-  assert.ok(r.text.split("\n")[head + 1].length <= 60);
+  assert.equal(r.text.split("\n")[head + 1].length, 67);
 });
 
 test("sessions keep the mission's own order, not a status sort", () => {
@@ -236,4 +236,27 @@ test("sessions keep the mission's own order, not a status sort", () => {
   const r = o.render(sn, { now, open: new Map([["aws", true]]) });
   const a = lineOf(r, (x) => x.kind === "session" && x.id === "a"), b = lineOf(r, (x) => x.kind === "session" && x.id === "b");
   assert.ok(a > 0 && b > a, "first linked stays first even if the second needs you");
+});
+
+test("nested subtasks: keyword column, child counter, why-line, sessions before children", () => {
+  const sn = snap();
+  sn.missions[0].subtaskList = [
+    { index: 0, text: "Design", state: "BLOCKED", done: false, depth: 0, parent: -1, reason: { text: "waiting on sign-off" } },
+    { index: 1, text: "Sketch", state: null, done: false, depth: 1, parent: 0 },
+    { index: 2, text: "Review", state: "DONE", done: true, depth: 1, parent: 0 },
+    { index: 3, text: "Ship", state: "INPROGRESS", done: false, depth: 0, parent: -1 },
+  ];
+  sn.missions[0].sessions = [S("s2", "running", "Outline folding", "Design")];
+  const r = o.render(sn, { now, defaultFold: 2 });
+  const lines = r.text.split("\n");
+  const d = lineOf(r, (x) => x.subText === "Design" && !x.subWhy);
+  assert.match(lines[d], /^ {6}▾ BLOCKED {4}Design +1\/2$/);
+  assert.equal(lines[d].indexOf("1/2"), 61, "the counter sits in the missions' subtask column");
+  assert.match(lines[d + 1], /^ {19}blocked by: waiting on sign-off$/);
+  assert.match(lines[d + 2], /^ {19}running +Outline folding/);
+  assert.match(lines[d + 3], /^ {21}Sketch$/);
+  assert.match(lines[d + 4], /^ {10}DONE {7}Review$/);
+  assert.match(lines[d + 5], /^ {8}INPROGRESS Ship$/);
+  assert.equal(o.parentIndex(r.refs, d + 3), d, "a child's parent is its subtask");
+  assert.equal(o.parentIndex(r.refs, d + 1), d, "a why-line belongs to its subtask");
 });

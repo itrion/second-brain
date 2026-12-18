@@ -153,27 +153,94 @@ function dedupeLinks(list) {
   });
 }
 
+// ---------------------------------------------------------------- subtasks
+// Subtasks are org-style headings: "- [KEYWORD ]text", nested by indentation (two spaces a
+// level). No keyword means open. An indented bullet that starts with a link stays a link of the
+// subtask above it, not a child. Legacy "- [ ] text" / "- [x] text" (and "[NEXT]"/"[DONE]"
+// after the checkbox) still read: [ ] is open, [x] is DONE.
+export const SUB_STATES = ["INPROGRESS", "FOLLOWING", "BLOCKED", "DONE", "WONT"];
+const LEGACY_SUB = { NEXT: null, TODO: null, INBOX: null, INPROGRESS: "INPROGRESS", FOLLOWING: "FOLLOWING", BLOCKED: "BLOCKED", DONE: "DONE", WONT: "WONT" };
+const LINK_START = /^(https?:\/\/|\[[^\]]*\]\()/;
+
+/** Subtask nodes of a mission text, in document order. Line numbers index text.split("\n"). */
+export function subtaskNodes(text) {
+  const lines = text.split("\n");
+  const nodes = [];
+  let section = null, stack = [], cur = null;
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n];
+    const h = /^##\s+(.*)$/.exec(line);
+    if (h) { section = h[1].trim().toLowerCase(); stack = []; cur = null; continue; }
+    if (section !== "subtasks") continue;
+    const b = /^(\s*)- (.*)$/.exec(line);
+    const indent = b ? b[1].replace(/\t/g, "  ").length : 0;
+    if (b && !(indent > 0 && cur && LINK_START.test(b[2]))) {
+      let rest = b[2], state = null, legacy = false;
+      const cb = /^\[( |x|X)\] (.*)$/.exec(rest);
+      if (cb) {
+        legacy = true; rest = cb[2]; state = cb[1] === " " ? null : "DONE";
+        const kw = /^\[([A-Z_]+)\] (.*)$/.exec(rest);
+        if (kw && kw[1] in LEGACY_SUB) { state = LEGACY_SUB[kw[1]] ?? (cb[1] === " " ? null : "DONE"); rest = kw[2]; }
+      } else {
+        const kw = /^([A-Z_]+) (.*)$/.exec(rest);
+        if (kw && SUB_STATES.includes(kw[1])) { state = kw[1]; rest = kw[2]; }
+      }
+      while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
+      cur = { index: nodes.length, line: n, indent, depth: stack.length, parent: stack.length ? stack[stack.length - 1].index : -1, state, done: DONE_STATES.includes(state), text: rest, legacy, ownEnd: n + 1, end: n + 1, extra: [] };
+      nodes.push(cur);
+      stack.push(cur);
+      continue;
+    }
+    if (cur && /^\s+\S/.test(line)) { cur.extra.push(line); cur.ownEnd = n + 1; continue; }
+    if (/^\S/.test(line)) stack = []; // a line at the margin that is not a bullet ends the tree
+    cur = null;
+  }
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const x = nodes[i];
+    x.end = Math.max(x.end, x.ownEnd);
+    if (x.parent >= 0) nodes[x.parent].end = Math.max(nodes[x.parent].end, x.end);
+  }
+  return nodes;
+}
+
+const subLine = (indent, state, text) => `${" ".repeat(indent)}- ${state ? state + " " : ""}${text}`;
+const lineOffset = (lines, n) => lines.slice(0, n).reduce((o, l) => o + l.length + 1, 0);
+
+function findSub(nodes, op) {
+  if (typeof op.index === "number") return nodes[op.index] || null;
+  const want = String(op.text ?? op.subtask ?? "").toLowerCase();
+  return nodes.find((x) => x.text.toLowerCase() === want) || nodes.find((x) => x.text.toLowerCase().includes(want)) || null;
+}
+
+function subReason(progress, text, state) {
+  const tail = ` Subtask "${text}" → ${state}: `;
+  for (let i = progress.length - 1; i >= 0; i--) {
+    const k = progress[i].indexOf(tail);
+    if (k >= 0) return { text: progress[i].slice(k + tail.length).trim() };
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- missions
 
 export function parseMission(text, id) {
   const { fm, body } = splitFrontmatter(text);
   const data = fm ? parseYamlSubset(fm) : {};
-  const subtasks = [];
   const progress = [];
   const missionText = [];
   let section = null;
-  let cur = null; // subtask whose indented lines we are reading
   for (const line of body.split("\n")) {
     const h = /^##\s+(.*)$/.exec(line);
-    if (h) { section = h[1].trim().toLowerCase(); cur = null; continue; }
-    const t = /^\s*- \[( |x|X)\] (.*)$/.exec(line);
-    if (t && section === "subtasks") { cur = { done: t[1] !== " ", text: t[2], extra: [] }; subtasks.push(cur); continue; }
-    if (section === "subtasks" && cur && /^\s+\S/.test(line)) { cur.extra.push(line); continue; }
-    if (section === "subtasks") { cur = null; continue; }
+    if (h) { section = h[1].trim().toLowerCase(); continue; }
+    if (section === "subtasks") continue;
     if (section === "progress") { if (/^- /.test(line)) progress.push(line.slice(2)); continue; }
     missionText.push(line); // description and any other section: links show on the mission
   }
-  for (const s of subtasks) { s.links = extractLinks([s.text, ...s.extra].join("\n")); delete s.extra; }
+  const nodes = subtaskNodes(body);
+  const subtasks = nodes.map((x) => {
+    const reason = x.state === "BLOCKED" || x.state === "FOLLOWING" ? subReason(progress, x.text, x.state) : null;
+    return { index: x.index, text: x.text, state: x.state, done: x.done, depth: x.depth, parent: x.parent, links: extractLinks([x.text, ...x.extra].join("\n")), ...(reason ? { reason } : {}) };
+  });
   const title = data.title || (/^#\s+(.*)$/m.exec(body)?.[1]) || id;
   const jira = [].concat(data.jira || []).filter(Boolean);
   const links = dedupeLinks([...jira.map((key) => ({ kind: "jira", key })), ...extractLinks(missionText.join("\n"))]);
@@ -301,7 +368,8 @@ function appendToSection(text, name, line) {
 
 /**
  * Compute edits for an operation on a mission.md text.
- * ops: setState, setPriority, setTitle, appendProgress, addSubtask, checkSubtask,
+ * ops: setState, setPriority, setTitle, appendProgress, addSubtask, checkSubtask, setSubtaskState,
+ *      indentSubtask, normalizeSubtasks,
  *      linkSession, unlinkSession, swapSessions, swapSubtasks, ackSession
  */
 const checkUrl = (u) => {
@@ -334,9 +402,59 @@ export function missionEdits(text, op, { actor = "human", now } = {}) {
     case "appendProgress":
       if (!op.text?.trim()) throw new Error("progress text is empty");
       return [appendToSection(text, "Progress", `- ${stamp(now)} (${actor}) ${op.text.trim().replace(/\n+/g, " ")}`)];
-    case "addSubtask":
+    case "addSubtask": {
       if (!op.text?.trim()) throw new Error("subtask text is empty");
-      return [appendToSection(text, "Subtasks", `- [ ] ${op.text.trim()}${op.url ? `\n  - ${checkUrl(op.url)}` : ""}`)];
+      const t = op.text.trim().replace(/\n+/g, " ");
+      if (typeof op.after !== "number") return [appendToSection(text, "Subtasks", `${subLine(0, null, t)}${op.url ? `\n  - ${checkUrl(op.url)}` : ""}`)];
+      // A sibling right after another subtask (and its children), at the same depth.
+      const nodes = subtaskNodes(text), a = nodes[op.after];
+      if (!a) throw new Error(`subtask not found: ${op.after}`);
+      const lines = text.split("\n");
+      const add = `${subLine(a.indent, null, t)}\n${op.url ? `${" ".repeat(a.indent + 2)}- ${checkUrl(op.url)}\n` : ""}`;
+      if (a.end >= lines.length) return [{ start: text.length, end: text.length, newText: `${text.endsWith("\n") ? "" : "\n"}${add}` }];
+      const at = lineOffset(lines, a.end);
+      return [{ start: at, end: at, newText: add }];
+    }
+    case "setSubtaskState": {
+      const state = op.state ? String(op.state).toUpperCase() : null;
+      if (state && !SUB_STATES.includes(state)) throw new Error(`unknown subtask state ${op.state}; one of ${SUB_STATES.join(" ")} (or none for open)`);
+      needReason(state, op.note);
+      const x = findSub(subtaskNodes(text), op);
+      if (!x) throw new Error(`subtask not found: ${op.text ?? op.index}`);
+      const lines = text.split("\n");
+      const at = lineOffset(lines, x.line);
+      const edits = [{ start: at, end: at + lines[x.line].length, newText: subLine(x.indent, state, x.text) }];
+      if (typeof op.note === "string" && op.note.trim()) edits.push(appendToSection(text, "Progress", `- ${stamp(now)} (${actor}) Subtask "${x.text}" → ${state}: ${op.note.trim().replace(/\n+/g, " ")}`));
+      return edits;
+    }
+    // Alt+Right / Alt+Left: make a subtask (with its children) a child of the one above it, or
+    // move it up one level. Lines below at a deeper indent follow the text, as in org.
+    case "indentSubtask": {
+      const nodes = subtaskNodes(text), x = findSub(nodes, op);
+      if (!x) throw new Error(`subtask not found: ${op.text ?? op.index}`);
+      let target;
+      if (op.dir > 0) {
+        const prev = nodes.slice(0, x.index).reverse().find((y) => y.parent === x.parent);
+        if (!prev) throw new Error("no subtask above at the same level to go under");
+        target = prev.indent + 2;
+      } else {
+        if (x.parent < 0) throw new Error("already at the top level");
+        target = nodes[x.parent].indent;
+      }
+      const delta = target - x.indent;
+      const lines = text.split("\n");
+      const block = lines.slice(x.line, x.end).map((l) => (!l.trim() ? l : delta > 0 ? " ".repeat(delta) + l : l.replace(new RegExp(`^ {0,${-delta}}`), "")));
+      const start = lineOffset(lines, x.line);
+      return [{ start, end: start + lines.slice(x.line, x.end).join("\n").length, newText: block.join("\n") }];
+    }
+    // Rewrite legacy "- [ ] / - [x] [KEYWORD]" subtask lines as plain keyword lines.
+    case "normalizeSubtasks": {
+      const lines = text.split("\n");
+      return subtaskNodes(text).filter((x) => x.legacy).map((x) => {
+        const at = lineOffset(lines, x.line);
+        return { start: at, end: at + lines[x.line].length, newText: subLine(x.indent, x.state, x.text) };
+      });
+    }
     case "addLink": {
       const url = checkUrl(op.url);
       if (!op.subtask) {
@@ -348,35 +466,21 @@ export function missionEdits(text, op, { actor = "human", now } = {}) {
         const kept = text.slice(start, end).trimEnd();
         return [{ start, end, newText: `${kept || ""}\n- ${url}\n${rel < 0 ? "" : "\n"}`.replace(/^(\S)/, "\n$1") }];
       }
-      // Subtask: an indented line after the subtask and any lines already indented under it.
+      // Subtask: an indented line right after the subtask's own lines, before its children.
+      const x = subtaskNodes(text).find((y) => y.text === op.subtask);
+      if (!x) throw new Error(`subtask not found: ${op.subtask}`);
       const lines = text.split("\n");
-      let off = 0, found = -1;
-      for (let i = 0; i < lines.length; i++) {
-        const m = /^\s*- \[[ xX]\] (.*)$/.exec(lines[i]);
-        if (m && m[1] === op.subtask) { found = i; break; }
-      }
-      if (found < 0) throw new Error(`subtask not found: ${op.subtask}`);
-      let end = found + 1;
-      while (end < lines.length && /^\s+\S/.test(lines[end]) && !/^\s*- \[[ xX]\] /.test(lines[end])) end++;
-      for (let i = 0; i < end; i++) off += lines[i].length + 1;
-      return [{ start: off, end: off, newText: `  - ${url}\n` }];
+      const add = `${" ".repeat(x.indent + 2)}- ${url}`;
+      if (x.ownEnd >= lines.length) return [{ start: text.length, end: text.length, newText: `${text.endsWith("\n") ? "" : "\n"}${add}\n` }];
+      const off = lineOffset(lines, x.ownEnd);
+      return [{ start: off, end: off, newText: `${add}\n` }];
     }
     case "checkSubtask": {
-      const re = /^(\s*- \[)( |x|X)(\] )(.*)$/gm;
-      let m, i = 0;
-      const want = String(op.text ?? "").toLowerCase();
-      const exact = typeof op.index !== "number" && [...text.matchAll(re)].some((x) => x[4].toLowerCase() === want);
-      re.lastIndex = 0;
-      while ((m = re.exec(text))) {
-        const t = m[4].toLowerCase();
-        const matches = typeof op.index === "number" ? i === op.index : exact ? t === want : t.includes(want);
-        if (matches) {
-          const pos = m.index + m[1].length;
-          return [{ start: pos, end: pos + 1, newText: op.done === false ? " " : "x" }];
-        }
-        i++;
-      }
-      throw new Error(`subtask not found: ${op.text ?? op.index}`);
+      const x = findSub(subtaskNodes(text), op);
+      if (!x) throw new Error(`subtask not found: ${op.text ?? op.index}`);
+      const lines = text.split("\n");
+      const at = lineOffset(lines, x.line);
+      return [{ start: at, end: at + lines[x.line].length, newText: subLine(x.indent, op.done === false ? null : "DONE", x.text) }];
     }
     case "linkSession":
       return [frontmatterEdit(text, (d) => {
@@ -403,27 +507,17 @@ export function missionEdits(text, op, { actor = "human", now } = {}) {
         [list[i], list[j]] = [list[j], list[i]];
         for (const s of list) delete s.main; // the old "main" mark is gone: order decides
       })];
-    // Swap two subtasks (each with its indented lines) by their index in the Subtasks section.
+    // Swap two sibling subtasks (each with its links and children) by their index.
     case "swapSubtasks": {
       const lines = text.split("\n");
-      const blocks = [];
-      let section = null, cur = null;
-      lines.forEach((line, n) => {
-        const h = /^##\s+(.*)$/.exec(line);
-        if (h) { section = h[1].trim().toLowerCase(); cur = null; return; }
-        if (section !== "subtasks") return;
-        if (/^\s*- \[( |x|X)\] /.test(line)) { cur = { start: n, end: n + 1 }; blocks.push(cur); return; }
-        if (cur && /^\s+\S/.test(line)) { cur.end = n + 1; return; }
-        cur = null;
-      });
-      const [a, b] = [op.index, op.otherIndex].sort((x, y) => x - y).map((k) => blocks[k]);
+      const nodes = subtaskNodes(text);
+      const [a, b] = [op.index, op.otherIndex].sort((x, y) => x - y).map((k) => nodes[k]);
       if (!a || !b || a === b) throw new Error(`subtask not found: ${op.index}/${op.otherIndex}`);
-      const offset = (n) => lines.slice(0, n).reduce((o, l) => o + l.length + 1, 0);
-      const seg = (blk) => lines.slice(blk.start, blk.end).join("\n");
-      const start = offset(a.start), end = offset(b.end) - 1;
-      const middle = lines.slice(a.end, b.start);
-      const newText = [seg(b), ...middle, seg(a)].join("\n");
-      return [{ start, end, newText }];
+      if (a.parent !== b.parent) throw new Error("only subtasks at the same level under the same parent can swap");
+      const seg = (x) => lines.slice(x.line, x.end).join("\n");
+      const start = lineOffset(lines, a.line), end = lineOffset(lines, b.end) - 1;
+      const middle = lines.slice(a.end, b.line);
+      return [{ start, end, newText: [seg(b), ...middle, seg(a)].join("\n") }];
     }
     case "ackSession":
       return [frontmatterEdit(text, (d) => {

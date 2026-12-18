@@ -46,7 +46,7 @@ test("cli: Claude-style agent records work through `aw`, attributed to its sessi
 
   const text = ok(["get", mission]);
   assert.match(text, /state: INPROGRESS/);
-  assert.match(text, /- \[x\] Outline view/);
+  assert.match(text, /- DONE Outline view/);
   assert.match(text, /\(claude:34ed69b3\) CLI works/);
   assert.match(text, /\(claude:34ed69b3\) State → INPROGRESS: build started/);
   assert.match(text, new RegExp(`id: ${SID}`));

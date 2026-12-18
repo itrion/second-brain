@@ -156,7 +156,7 @@
       },
       {
         "command": "agenticWork.filterMenu",
-        "title": "Filter outline…",
+        "title": "Filter outline\u2026",
         "category": "Agentic Work"
       },
       {
@@ -208,6 +208,18 @@
         "command": "agenticWork.history",
         "title": "Work history (pick a change to undo it)",
         "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.indentIn",
+        "title": "Agentic Work: Subtask under the one above"
+      },
+      {
+        "command": "agenticWork.indentOut",
+        "title": "Agentic Work: Subtask up one level"
+      },
+      {
+        "command": "agenticWork.addSibling",
+        "title": "Agentic Work: New subtask after this one"
       }
     ],
     "languages": [
@@ -540,6 +552,21 @@
         "key": "ctrl+shift+z",
         "command": "agenticWork.redo",
         "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "alt+right",
+        "command": "agenticWork.indentIn",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "alt+left",
+        "command": "agenticWork.indentOut",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "alt+enter",
+        "command": "agenticWork.addSibling",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
       }
     ],
     "configuration": {
@@ -573,7 +600,7 @@
         "agenticWork.iconFont": {
           "type": "boolean",
           "default": false,
-          "description": "Experimental: show link icons (PR, Jira, message…) in the outline using VS Code's icon font."
+          "description": "Experimental: show link icons (PR, Jira, message\u2026) in the outline using VS Code's icon font."
         }
       }
     },

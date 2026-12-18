@@ -18,6 +18,12 @@ const SERVICE_DIR = path.join(__dirname, "..", "service");
 const STATE_KEYS = { i: "INBOX", p: "INPROGRESS", f: "FOLLOWING", b: "BLOCKED", l: "LATER", s: "SOME_DAY", d: "DONE", w: "WONT" };
 const REASON_STATES = ["BLOCKED", "FOLLOWING", "WONT"];
 const CYCLE = ["INBOX", "INPROGRESS", "FOLLOWING", "BLOCKED", "DONE"];
+// Subtask keywords (org headings): blank is open. Shift+←/→ cycles SUB_CYCLE; t picks any.
+const SUB_KEYS = { o: null, p: "INPROGRESS", f: "FOLLOWING", b: "BLOCKED", d: "DONE", w: "WONT" };
+const SUB_CYCLE = [null, "INPROGRESS", "FOLLOWING", "BLOCKED", "DONE"];
+// A subtask line in a mission file: legacy checkbox (and [KEYWORD]) or a plain keyword.
+const SUB_LINE = /^(\s*)- (?:\[[ xX]\] (?:\[[A-Z_]+\] )?|(?:INPROGRESS|FOLLOWING|BLOCKED|DONE|WONT) )?(.*)$/;
+const isSub = (r) => r?.kind === "mission" && typeof r.sub === "number";
 
 let conn, root, snap = { missions: [], inbox: [], sessions: [], attention: [] };
 let outlineRefs = [], showDone = false, showOthers = false, showArchived = false, statusItem;
@@ -429,12 +435,12 @@ const commands = {
     }
     // The Subtasks line and the "N earlier done" line: their default comes from the fold level.
     if (r.kind === "mission" && (r.group === SUBTASKS || r.group === MORE_DONE)) {
-      const k = subKey(r.id, r.group);
+      const k = subKey(r.id, r.moreDoneOf !== undefined ? `${MORE_DONE}\u0000${r.moreDoneOf}` : r.group);
       openSubs.set(k, !(openSubs.has(k) ? openSubs.get(k) : defaultFold >= (r.group === SUBTASKS ? 2 : 3)));
       return rerender(r);
     }
     if (r.kind === "mission" && r.subText !== undefined) {
-      if (!r.subSessions) return;
+      if (!r.subSessions && !r.subKids) return;
       const k = subKey(r.id, r.subText);
       openSubs.set(k, !(openSubs.has(k) ? openSubs.get(k) : defaultFold >= 2));
       return rerender(r);
@@ -532,7 +538,9 @@ const commands = {
     if (!target) {
       const id = r.kind === "mission" ? r.id : r.parent;
       const m = snap?.missions.find((x) => x.id === id);
-      const s = m && (m.sessions.find((x) => !x.archived) || m.sessions[0]);
+      // On a subtask: its own first session, else the mission's.
+      const own = isSub(r) ? m?.sessions.filter((x) => x.subtask === r.subText) : [];
+      const s = (own?.length && (own.find((x) => !x.archived) || own[0])) || (m && (m.sessions.find((x) => !x.archived) || m.sessions[0]));
       if (!s) { vscode.window.setStatusBarMessage("Agentic Work: no session linked to this mission yet (l links one)", 3000); return; }
       target = { kind: "session", id: s.id, provider: s.provider };
     }
@@ -550,7 +558,9 @@ const commands = {
       const ed = await vscode.window.showTextDocument(vscode.Uri.file(path.join(root, "missions", r.id, "mission.md")));
       // On a subtask line, land on that subtask in the file.
       if (r.subText !== undefined) {
-        const line = ed.document.getText().split("\n").findIndex((l) => /^\s*- \[[ xX]\] /.test(l) && l.replace(/^\s*- \[[ xX]\] /, "") === r.subText);
+        const all = ed.document.getText().split("\n");
+        const from = all.findIndex((l) => /^##\s+subtasks/i.test(l));
+        const line = all.findIndex((l, n) => n > from && SUB_LINE.exec(l)?.[2] === r.subText);
         if (line >= 0) { const pos = new vscode.Position(line, 0); ed.selection = new vscode.Selection(pos, pos); ed.revealRange(new vscode.Range(pos, pos)); }
       }
       return;
@@ -608,6 +618,16 @@ const commands = {
   async setState() {
     const r = need(["mission", "inbox"]);
     if (!r) return;
+    if (isSub(r)) {
+      const qp = vscode.window.createQuickPick();
+      qp.items = Object.entries(SUB_KEYS).map(([k, s]) => ({ label: `${k}  ${s || "open (no keyword)"}`, state: s, description: [s === (r.subState || null) ? "current" : "", REASON_STATES.includes(s) ? "asks why" : ""].filter(Boolean).join(" · ") }));
+      qp.placeholder = "Subtask keyword — type the fast key (o p f b d w)";
+      const done = (it) => { qp.hide(); if (it && it.state !== (r.subState || null)) commands.applyState(r, it.state); };
+      qp.onDidChangeValue((v) => { const k = v.trim().toLowerCase(); if (k in SUB_KEYS) done({ state: SUB_KEYS[k] }); });
+      qp.onDidAccept(() => done(qp.selectedItems[0]));
+      qp.show();
+      return;
+    }
     const cur = itemOf(r)?.state;
     const picks = Object.entries(STATE_KEYS).map(([k, s]) => ({ label: `${k}  ${s}`, state: s, description: [s === cur ? "current" : "", REASON_STATES.includes(s) ? "asks why" : ""].filter(Boolean).join(" · ") }));
     const qp = vscode.window.createQuickPick();
@@ -622,6 +642,11 @@ const commands = {
   async cycleState(dir = 1) {
     const r = need(["mission", "inbox"]);
     if (!r) return;
+    if (isSub(r)) {
+      const cur = r.subState || null;
+      const i = SUB_CYCLE.indexOf(cur);
+      return commands.applyState(r, SUB_CYCLE[((i < 0 ? 0 : i) + dir + SUB_CYCLE.length) % SUB_CYCLE.length]);
+    }
     const cur = itemOf(r)?.state;
     const list = CYCLE.includes(cur) ? CYCLE : SECTION_ORDER;
     const next = list[(list.indexOf(cur) + dir + list.length) % list.length];
@@ -634,6 +659,10 @@ const commands = {
     if (REASON_STATES.includes(state)) {
       note = await vscode.window.showInputBox({ title: `Move to ${state}`, prompt: `Why ${state}? It is logged as a progress line.`, placeHolder: state === "FOLLOWING" ? "e.g. PR opened, waiting on review" : state === "BLOCKED" ? "e.g. waiting on DNS fix from platform team" : "e.g. superseded by …", ignoreFocusOut: true, validateInput: (v) => (v.trim() ? null : "A reason is required") });
       if (!note?.trim()) return;
+    }
+    if (isSub(r)) {
+      pinFocus({ kind: "mission", id: r.id, sub: r.sub, subText: r.subText, subParent: r.subParent });
+      return call("work/update", { target: target(r), op: { type: "setSubtaskState", index: r.sub, state, ...(note ? { note: note.trim() } : {}) } });
     }
     if (r.head || r.kind === "inbox") pinFocus({ kind: r.kind, id: r.id, key: r.key, head: true });
     await call("work/update", { target: target(r), op: { type: "setState", state, ...(note ? { note: note.trim() } : {}) } });
@@ -661,8 +690,10 @@ const commands = {
     if (r.kind === "mission" && typeof r.sub === "number") {
       const m = snap?.missions.find((x) => x.id === r.id);
       const list = m?.subtaskList || [];
-      if (!list[r.sub] || list[r.sub].done) { vscode.window.setStatusBarMessage("Agentic Work: done subtasks keep their order; move an open one", 2500); return; }
-      const open = list.map((t, i) => (t.done ? -1 : i)).filter((i) => i >= 0);
+      const t = list[r.sub];
+      if (!t || t.done) { vscode.window.setStatusBarMessage("Agentic Work: done subtasks keep their order; move an open one", 2500); return; }
+      // Among open siblings (same parent); children and links move with it.
+      const open = list.filter((x) => x.parent === t.parent && !x.done).map((x) => x.index);
       const k = open.indexOf(r.sub), other = open[k + dir];
       if (other === undefined) return;
       pinFocus(r);
@@ -680,6 +711,34 @@ const commands = {
     if (!r) return;
     const text = await vscode.window.showInputBox({ title: `Progress — ${itemOf(r)?.title}`, prompt: "One line" });
     if (text?.trim()) await call("work/update", { target: target(r), op: { type: "appendProgress", text } });
+  },
+
+  // Alt+→ / Alt+←: the subtask (with its children) goes under the one above / up one level.
+  async indent(dir) {
+    const r = currentRef();
+    if (!isSub(r)) return vscode.window.setStatusBarMessage("Agentic Work: put the cursor on a subtask", 2500);
+    const m = snap?.missions.find((x) => x.id === r.id);
+    const list = m?.subtaskList || [];
+    const t = list[r.sub];
+    const parent = dir > 0 ? [...list.slice(0, r.sub)].reverse().find((x) => x.parent === t.parent) : list[t.parent];
+    if (!parent) return vscode.window.setStatusBarMessage(dir > 0 ? "Agentic Work: no subtask above at this level to go under" : "Agentic Work: already at the top level", 2500);
+    // Keep it visible: its new parent opens.
+    if (dir > 0) openSubs.set(subKey(r.id, parent.text), true);
+    pinFocus({ kind: "mission", id: r.id, subText: r.subText, subParent: dir > 0 ? parent.text : list[parent.parent]?.text });
+    return call("work/update", { target: target(r), op: { type: "indentSubtask", index: r.sub, dir } });
+  },
+  indentIn: () => commands.indent(1),
+  indentOut: () => commands.indent(-1),
+
+  // Alt+Enter (org's M-RET): a new subtask after this one at the same level; on a mission, at the end.
+  async addSibling() {
+    const r = need(["mission"]);
+    if (!r) return;
+    if (!isSub(r)) return commands.subtask();
+    const text = await vscode.window.showInputBox({ title: `New subtask after "${r.subText}"` });
+    if (!text?.trim()) return;
+    pinFocus({ kind: "mission", id: r.id, subText: text.trim(), subParent: r.subParent });
+    await call("work/update", { target: target(r), op: { type: "addSubtask", text, after: r.sub } });
   },
 
   async subtask() {
@@ -795,7 +854,16 @@ const commands = {
     }
     const line = ed.document.lineAt(ed.selection.active.line);
     const m = /^(\s*- \[)( |x|X)(\])/.exec(line.text);
-    if (!m) return;
+    if (!m) {
+      // Keyword subtask lines (inside "## Subtasks"): toggle DONE.
+      let inSubs = false;
+      for (let n = line.lineNumber; n >= 0; n--) { const h = /^##\s+(.*)$/.exec(ed.document.lineAt(n).text); if (h) { inSubs = /^subtasks/i.test(h[1].trim()); break; } }
+      const k = inSubs && /^(\s*- )((?:INPROGRESS|FOLLOWING|BLOCKED|DONE|WONT) )?/.exec(line.text);
+      if (!k) return;
+      const start = new vscode.Position(line.lineNumber, k[1].length);
+      ed.edit((b) => b.replace(new vscode.Range(start, start.translate(0, (k[2] || "").length)), k[2] === "DONE " ? "" : "DONE "));
+      return;
+    }
     const pos = new vscode.Position(line.lineNumber, m[1].length);
     ed.edit((b) => b.replace(new vscode.Range(pos, pos.translate(0, 1)), m[2] === " " ? "x" : " "));
   },

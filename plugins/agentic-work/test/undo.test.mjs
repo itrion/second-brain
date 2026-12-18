@@ -39,7 +39,7 @@ test("undo: your latest change, then the one before; redo puts it back; others' 
   assert.match(read(), /- \[ \] Write docs/);
   assert.equal((await s.undo("human")).undone, false, "nothing left to undo");
   await s.undo("human", { redo: true });
-  assert.match(read(), /- \[x\] Write docs/);
+  assert.match(read(), /- DONE Write docs/);
   assert.ok(read().includes("agent note"), "the agent's progress survived every step");
   const hist = s.history_({ mission: dir });
   assert.ok(hist[0].kind === "redo" && hist.some((v) => v.actor === "codex:abc"));

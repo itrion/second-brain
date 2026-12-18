@@ -500,7 +500,8 @@ export class WorkStore extends EventEmitter {
         blockedBy: m.state === "BLOCKED" ? m.blockedBy : null,
         waitingOn: m.state === "FOLLOWING" ? m.waitingOn : null,
         lastActivity: Math.max(0, ...ms.map((s) => s.lastActivity || 0)),
-        subtasks: { done: m.subtasks.filter((t) => t.done).length, total: m.subtasks.length },
+        // Like org's [/] cookie: the mission counts its top-level subtasks; each subtask counts its children.
+        subtasks: { done: m.subtasks.filter((t) => t.depth === 0 && t.done).length, total: m.subtasks.filter((t) => t.depth === 0).length },
         lastProgress: m.lastProgress,
         recentProgress: m.recentProgress,
         subtaskList: m.subtasks,

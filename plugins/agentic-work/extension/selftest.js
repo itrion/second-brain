@@ -94,7 +94,7 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     await tool("work_set_state", { mission: mission.id, state: "FOLLOWING", note: "PR opened" });
     await tool("work_add_subtask", { mission: mission.id, text: "Add regression test" });
     const t = doc.getText();
-    step("agentEditsLiveBuffer", t.includes("Johan: thinking") && t.includes("Reproduced the bug") && t.includes("state: FOLLOWING") && t.includes("- [ ] Add regression test") && doc.isDirty,
+    step("agentEditsLiveBuffer", t.includes("Johan: thinking") && t.includes("Reproduced the bug") && t.includes("state: FOLLOWING") && t.includes("- Add regression test") && doc.isDirty,
       { diskHasHumanText: fs.readFileSync(file, "utf8").includes("Johan: thinking") });
     // Ctrl+C Ctrl+C on the subtask line toggles it (org-style).
     const subLine = doc.getText().split("\n").findIndex((l) => l.includes("Add regression test"));
@@ -102,7 +102,7 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     await commands.toggleCheckbox();
     await doc.save();
     const disk = fs.readFileSync(file, "utf8");
-    step("saveHasEverything", ["Johan: thinking", "Reproduced the bug", "state: FOLLOWING", "- [x] Add regression test"].every((s) => disk.includes(s)));
+    step("saveHasEverything", ["Johan: thinking", "Reproduced the bug", "state: FOLLOWING", "- DONE Add regression test"].every((s) => disk.includes(s)));
 
     // 7. 'a' on the session line in the outline acknowledges it; attention clears.
     await commands.openOutline();
@@ -120,7 +120,7 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     const subsLine = await until(() => /^ {4}▸ Subtasks \d+\/\d+$/m.test(outline.document.getText()));
     await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.group === SUBTASKS);
     await commands.cycleFold();
-    const shown = !!subsLine && await until(() => outline.document.getText().includes("[x] Add regression test"));
+    const shown = !!subsLine && await until(() => /DONE +Add regression test/.test(outline.document.getText()));
     await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.subText === "Add regression test");
     await commands.toggleCheckbox();
     const unticked = await until(() => getSnap().missions.find((m) => m.id === mission.id).subtasks.done === 0);
@@ -165,7 +165,7 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
 
     // Shift+Up on an open subtask moves it above its open neighbour, and the cursor goes with it.
     await tool("work_add_subtask", { mission: mission.id, text: "Write docs" });
-    await until(() => outline.document.getText().includes("[ ] Write docs"));
+    await until(() => /^ +Write docs$/m.test(outline.document.getText()));
     await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.subText === "Write docs");
     await commands.moveUp();
     const firstOpen = () => (getSnap().missions.find((m) => m.id === mission.id).subtaskList || []).find((t) => !t.done)?.text;
@@ -179,6 +179,20 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     await vscode.commands.executeCommand("agenticWork.redo");
     const redoneMove = await until(() => firstOpen() === "Write docs");
     step("undoRedo", !!undoneMove && !!redoneMove, { undoneMove: !!undoneMove, redoneMove: !!redoneMove });
+
+    // v8: Alt+→ puts a subtask under the one above (the cursor follows), Alt+← brings it back;
+    // Shift+→ gives it a keyword in the keyword column.
+    const subOf = (text) => (getSnap().missions.find((m) => m.id === mission.id).subtaskList || []).find((t) => t.text === text);
+    await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.subText === "Add regression test" && !r.subWhy);
+    await commands.indentIn();
+    const nested = await until(() => subOf("Add regression test")?.depth === 1 && subOf("Add regression test")?.parent === subOf("Write docs")?.index);
+    const nestFollowed = await until(() => getRefs()[curLine()]?.subText === "Add regression test" && /^ {8}/.test(outline.document.lineAt(curLine()).text));
+    await commands.indentOut();
+    const outdented = await until(() => subOf("Add regression test")?.depth === 0);
+    await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.subText === "Write docs");
+    await commands.cycleState(1);
+    const keyword = await until(() => subOf("Write docs")?.state === "INPROGRESS" && /^ +[▸▾ ] INPROGRESS Write docs/m.test(outline.document.getText()));
+    step("nestAndKeyword", !!nested && !!nestFollowed && !!outdented && !!keyword, { nested: !!nested, nestFollowed: !!nestFollowed, outdented: !!outdented, keyword: !!keyword });
 
     // 7d. Ctrl+C prefix: a quick second key runs without a menu; a pause shows the menu.
     await vscode.window.showTextDocument(outline.document, outline.viewColumn);

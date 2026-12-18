@@ -51,7 +51,7 @@ test("progress and subtasks append into their sections, in order", () => {
   t = run(t, { type: "appendProgress", text: "CI green" });
   t = run(t, { type: "checkSubtask", text: "write tests" });
   const m = parseMission(t, "alpha");
-  assert.deepEqual(m.subtasks, [{ done: true, text: "Write tests", links: [] }, { done: false, text: "Ship it", links: [] }]);
+  assert.deepEqual(m.subtasks.map(({ text, state, done, depth, links }) => ({ text, state, done, depth, links })), [{ text: "Write tests", state: "DONE", done: true, depth: 0, links: [] }, { text: "Ship it", state: null, done: false, depth: 0, links: [] }]);
   assert.match(m.lastProgress, /CI green/);
   const sub = t.indexOf("## Subtasks"), prog = t.indexOf("## Progress");
   assert.ok(t.indexOf("Ship it") > sub && t.indexOf("Ship it") < prog);
@@ -62,7 +62,7 @@ test("a blank line stays between sections after appends to an empty section", ()
   let t = run(base(), { type: "addSubtask", text: "One" });
   t = run(t, { type: "addSubtask", text: "Two" });
   t = run(t, { type: "appendProgress", text: "p1" });
-  assert.match(t, /## Subtasks\n\n- \[ \] One\n- \[ \] Two\n\n## Progress\n\n- .* p1\n$/);
+  assert.match(t, /## Subtasks\n\n- One\n- Two\n\n## Progress\n\n- .* p1\n$/);
 });
 
 test("sections are created when missing, and human text is preserved", () => {
@@ -139,7 +139,7 @@ test("links: per subtask (its line and indented lines), mission description and 
   assert.deepEqual(m.subtasks[0].links.map((l) => l.kind + ":" + (l.number || l.path)), ["pr:3021", "note:pr-3021-handoff.md"]);
   assert.deepEqual(m.subtasks[1].links, [{ kind: "jira", key: "ABC-22" }]);
   assert.equal(m.subtasks.length, 2, "indented link lines are not subtasks");
-  assert.match(t, /- \[ \] #3021 suite repair\n {2}- https:\/\/github\.com\/o\/web-app\/pull\/3021\n {2}- \[hand-off\]\(pr-3021-handoff\.md\)\n- \[ \] #3017/);
+  assert.match(t, /- #3021 suite repair\n {2}- https:\/\/github\.com\/o\/web-app\/pull\/3021\n {2}- \[hand-off\]\(pr-3021-handoff\.md\)\n- #3017/);
 });
 
 test("swapSessions swaps two linked sessions and drops any old main mark", () => {
@@ -163,4 +163,53 @@ test("swapSubtasks swaps two subtasks with their indented lines, leaving the one
   assert.deepEqual(m.subtasks.map((s) => s.text), ["C", "B", "A"]);
   assert.equal(m.subtasks[2].links.length, 1, "A keeps its link line");
   assert.match(x, /## Progress/);
+});
+
+// ---------------------------------------------------------------- v8: subtasks as org headings
+const tree = () => `---\nid: t\ntitle: T\nstate: INBOX\n---\n\n## Subtasks\n\n- [x] [DONE] Legacy done\n- [ ] [NEXT] Legacy next\n- BLOCKED Design\n  - https://github.com/o/r/pull/9\n  - Sketch\n  - DONE Review\n- Ship\n\n## Progress\n\n- 2026-12-18 10:00 (human) Subtask "Design" → BLOCKED: waiting on sign-off\n`;
+
+test("subtasks: keywords, legacy checkboxes, nesting; a link bullet stays a link", () => {
+  const m = parseMission(tree(), "t");
+  assert.deepEqual(m.subtasks.map((x) => [x.text, x.state, x.depth, x.parent]), [
+    ["Legacy done", "DONE", 0, -1], ["Legacy next", null, 0, -1], ["Design", "BLOCKED", 0, -1],
+    ["Sketch", null, 1, 2], ["Review", "DONE", 1, 2], ["Ship", null, 0, -1],
+  ]);
+  assert.equal(m.subtasks[2].links[0].url, "https://github.com/o/r/pull/9");
+  assert.equal(m.subtasks[2].reason.text, "waiting on sign-off");
+});
+
+test("subtasks: state with a reason, DONE toggle, normalize legacy lines", () => {
+  assert.throws(() => run(tree(), { type: "setSubtaskState", text: "Ship", state: "BLOCKED" }), /needs a reason/);
+  let t = run(tree(), { type: "setSubtaskState", text: "Ship", state: "FOLLOWING", note: "PR in review" });
+  assert.match(t, /\n- FOLLOWING Ship\n/);
+  assert.equal(parseMission(t, "t").subtasks.at(-1).reason.text, "PR in review");
+  t = run(t, { type: "setSubtaskState", text: "Ship", state: null });
+  assert.match(t, /\n- Ship\n/);
+  t = run(t, { type: "checkSubtask", text: "Sketch" });
+  assert.match(t, /\n {2}- DONE Sketch\n/);
+  t = run(t, { type: "normalizeSubtasks" });
+  assert.match(t, /## Subtasks\n\n- DONE Legacy done\n- Legacy next\n- BLOCKED Design\n/);
+});
+
+test("subtasks: indent under the one above, outdent, swap siblings with their children", () => {
+  let t = run(tree(), { type: "indentSubtask", text: "Ship", dir: 1 });
+  let m = parseMission(t, "t");
+  assert.deepEqual(m.subtasks.at(-1), { ...m.subtasks.at(-1), text: "Ship", depth: 1, parent: 2 });
+  assert.match(t, /\n {2}- Ship\n/);
+  t = run(t, { type: "indentSubtask", text: "Ship", dir: -1 });
+  assert.match(t, /\n- Ship\n/);
+  assert.throws(() => run(t, { type: "indentSubtask", text: "Legacy done", dir: 1 }), /no subtask above/);
+  // Design (with link and two children) swaps with Ship as one block.
+  t = run(t, { type: "swapSubtasks", index: 2, otherIndex: 5 });
+  assert.match(t, /- Ship\n- BLOCKED Design\n {2}- https:\/\/github.com\/o\/r\/pull\/9\n {2}- Sketch\n {2}- DONE Review\n\n## Progress/);
+  assert.throws(() => run(tree(), { type: "swapSubtasks", index: 3, otherIndex: 5 }), /same level/);
+});
+
+test("subtasks: a new sibling lands after the subtree; a link goes before the children", () => {
+  let t = run(tree(), { type: "addSubtask", text: "Test plan", after: 2 });
+  assert.match(t, / {2}- DONE Review\n- Test plan\n- Ship\n/);
+  t = run(t, { type: "addSubtask", text: "Mock", after: 3 });
+  assert.match(t, / {2}- Sketch\n {2}- Mock\n {2}- DONE Review\n/);
+  t = run(t, { type: "addLink", subtask: "Design", url: "https://example.com/doc" });
+  assert.match(t, /- BLOCKED Design\n {2}- https:\/\/github.com\/o\/r\/pull\/9\n {2}- https:\/\/example.com\/doc\n {2}- Sketch\n/);
 });
