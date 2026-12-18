@@ -220,6 +220,10 @@
       {
         "command": "agenticWork.addSibling",
         "title": "Agentic Work: New subtask after this one"
+      },
+      {
+        "command": "agenticWork.toggleSortByState",
+        "title": "Agentic Work: Sort by state / own order"
       }
     ],
     "languages": [
@@ -566,6 +570,11 @@
       {
         "key": "alt+enter",
         "command": "agenticWork.addSibling",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+s",
+        "command": "agenticWork.toggleSortByState",
         "when": "editorTextFocus && editorLangId == agentic-outline"
       }
     ],

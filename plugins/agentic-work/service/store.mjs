@@ -254,7 +254,7 @@ export class WorkStore extends EventEmitter {
   }
 
   async update(target, op, actor = "human") {
-    if (target.kind === "mission" && op.type === "move") return this.moveMission(target.id, op.dir, actor);
+    if (target.kind === "mission" && op.type === "move") return this.moveMission(target.id, op.dir, actor, op.scope);
     if (target.kind === "mission") return this.updateMission(target.id, op, actor);
     if (target.kind === "inbox") return this.updateInbox(target.key, op, actor);
     throw new Error(`unknown target kind ${target.kind}`);
@@ -273,10 +273,13 @@ export class WorkStore extends EventEmitter {
       .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || String(a.created || "").localeCompare(String(b.created || "")) || a.dir.localeCompare(b.dir));
   }
 
-  async moveMission(id, dir, actor = "human") {
+  // scope "state": among missions of the same state (the outline sorted by state); otherwise
+  // among all open missions, whatever their state (the outline's own order).
+  async moveMission(id, dir, actor = "human", scope) {
     await this.seedOrder(actor);
     const m = this.findMission(id);
-    const list = this.sortedMissions(m.state);
+    const closed = (x) => x.state === "DONE" || x.state === "WONT";
+    const list = scope === "state" || closed(m) ? this.sortedMissions(m.state) : this.sortedMissions().filter((x) => !closed(x));
     const i = list.findIndex((x) => x.dir === m.dir);
     const j = i + (dir < 0 ? -1 : 1);
     if (j < 0 || j >= list.length) return { moved: false };

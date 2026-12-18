@@ -29,7 +29,7 @@ let conn, root, snap = { missions: [], inbox: [], sessions: [], attention: [] };
 let outlineRefs = [], showDone = false, showOthers = false, showArchived = false, statusItem;
 // Outline view state (per window, not persisted): folding, sort and filter.
 const openMissions = new Map(), openSubs = new Map();
-let defaultFold = 0, filterBy = null;
+let defaultFold = 0, filterBy = null, sortByState = false;
 const attnOpen = new Map();
 let showAllAttention = false;
 // What the outline shows. Updates that only change words in place apply at once; ones that add
@@ -158,7 +158,7 @@ async function applyEdit({ edit }) {
 }
 
 // ------------------------------------------------------------------ views
-const outlineOpts = (extra = {}) => ({ showDone, open: openMissions, subOpen: openSubs, defaultFold, showOthers, showArchived, filter: filterBy, attnOpen, showAllAttention, pending: pendingNew, ...extra });
+const outlineOpts = (extra = {}) => ({ showDone, open: openMissions, subOpen: openSubs, defaultFold, showOthers, showArchived, filter: filterBy, attnOpen, showAllAttention, pending: pendingNew, sortByState, ...extra });
 // Session lines (NEEDS YOU, other sessions, a mission's sessions) come and go on their own; those
 // are the only changes held back while you are in the outline. Work changes (missions, inbox,
 // subtasks, states, order), from you, an agent or another editor, always redraw at once.
@@ -218,6 +218,10 @@ const wordTypes = Object.fromEntries(Object.entries(WORD_COLORS).map(([st, c]) =
   color: new vscode.ThemeColor(c), ...(ATTN.includes(st) ? { fontWeight: "bold" } : {}),
 })]));
 const needType = vscode.window.createTextEditorDecorationType({ color: new vscode.ThemeColor("editorWarning.foreground") });
+// State keywords at the start of mission, inbox and subtask rows: attention colours.
+const KEYWORD_COLORS = { BLOCKED: "errorForeground", FOLLOWING: "editorWarning.foreground", INPROGRESS: "textLink.foreground", INBOX: "descriptionForeground", LATER: "descriptionForeground", SOME_DAY: "descriptionForeground", DONE: "disabledForeground", WONT: "disabledForeground" };
+const keywordTypes = Object.fromEntries(Object.entries(KEYWORD_COLORS).map(([k, c]) => [k, vscode.window.createTextEditorDecorationType({ color: new vscode.ThemeColor(c), ...(k === "BLOCKED" ? { fontWeight: "bold" } : {}) })]));
+const KEYWORD_RE = /^(\s*[▸▾\- ] )(BLOCKED|FOLLOWING|INPROGRESS|INBOX|LATER|SOME_DAY|DONE|WONT)\b/;
 // The unread dot uses the accent (link) colour, like the unread marker in chat apps.
 const unreadType = vscode.window.createTextEditorDecorationType({ color: new vscode.ThemeColor("textLink.foreground") });
 const blockedType = vscode.window.createTextEditorDecorationType({ color: new vscode.ThemeColor("descriptionForeground"), fontStyle: "italic" });
@@ -268,6 +272,7 @@ function decorateOutline() {
     if (ed.document.uri.toString() !== OUTLINE_URI.toString()) continue;
     const ranges = Object.fromEntries(Object.keys(wordTypes).map((k) => [k, []]));
     const needs = [], dims = [], marks = [], dots = [], blocked = [], icons = [];
+    const kws = Object.fromEntries(Object.keys(keywordTypes).map((k) => [k, []]));
     outlineRefs.forEach((r, line) => {
       if (!r || line >= ed.document.lineCount) return;
       const text = ed.document.lineAt(line).text;
@@ -275,6 +280,10 @@ function decorateOutline() {
         marks.push(new vscode.Range(line, r.linkCol, line, text.length));
         const kinds = [...new Set((r.links || []).map((l) => (l.kind === "web" && /teams\.microsoft/.test(l.url || "") ? "teams" : l.kind)))];
         icons.push({ range: new vscode.Range(line, text.length, line, text.length), renderOptions: { after: { contentText: " " + kinds.map((k) => ICON_CHAR[k] || ICON_CHAR.web).join("") } } });
+      }
+      if ((r.head || r.kind === "inbox" || (typeof r.sub === "number" && !r.subWhy))) {
+        const k = KEYWORD_RE.exec(text);
+        if (k) kws[k[2]].push(new vscode.Range(line, k[1].length, line, k[1].length + k[2].length));
       }
       if (r.dim) dims.push(new vscode.Range(line, 0, line, text.length));
       if (r.blocked) { blocked.push(new vscode.Range(line, 0, line, text.length)); return; }
@@ -298,6 +307,7 @@ function decorateOutline() {
       }
     });
     for (const [st, t] of Object.entries(wordTypes)) ed.setDecorations(t, ranges[st]);
+    for (const [k, t] of Object.entries(keywordTypes)) ed.setDecorations(t, kws[k]);
     ed.setDecorations(needType, needs);
     ed.setDecorations(dimType, dims);
     ed.setDecorations(linkMarkType, marks);
@@ -701,7 +711,16 @@ const commands = {
     }
     if (r.kind === "mission" && !r.head) return; // a Sessions / Subtasks / why line: nothing to move
     pinFocus({ kind: r.kind, id: r.id, key: r.key, head: true });
-    await call("work/update", { target: target(r), op: { type: "move", dir } });
+    // Sorted by state, a row moves among rows of its own state; otherwise past any open row.
+    await call("work/update", { target: target(r), op: { type: "move", dir, ...(sortByState ? { scope: "state" } : {}) } });
+  },
+  // S (or Ctrl+C s): sort the list by attention (BLOCKED, FOLLOWING, INPROGRESS, INBOX, LATER,
+  // SOME_DAY) and back to your own order. Only the view changes; the cursor stays on its row.
+  toggleSortByState() {
+    sortByState = !sortByState;
+    const r = currentRef();
+    rerender(r && (r.head || r.kind === "inbox") ? { kind: r.kind, id: r.id, key: r.key, head: true } : r);
+    vscode.window.setStatusBarMessage(`Agentic Work: ${sortByState ? "sorted by state" : "your own order"}`, 2000);
   },
   moveUp: () => commands.move(-1),
   moveDown: () => commands.move(1),
@@ -955,6 +974,7 @@ const MENU = [
   { key: "l", label: "link session", ctx: ["outline"], run: () => commands.link() },
   { key: "d", label: "delete…", ctx: ["outline", "work"], run: () => commands.delete() },
   { key: "h", label: "history / undo…", ctx: ["outline", "work"], run: () => commands.history() },
+  { key: "s", label: "sort by state / own order", ctx: ["outline"], run: () => commands.toggleSortByState() },
   { key: "a", label: "outline", ctx: ALL, run: () => openOutline() },
   { key: "c", label: "capture to inbox", ctx: ALL, run: () => commands.capture() },
   { key: "?", label: "all keys", ctx: ALL, run: () => commands.help() },

@@ -39,9 +39,9 @@ test("outline: no priority; titles line up; unread dot; folded by default", () =
   const aws = lines[lineOf(r, (x) => x.head && x.id === "aws")];
   const pay = lines[lineOf(r, (x) => x.head && x.id === "pay")];
   const inbox = lines[lineOf(r, (x) => x.kind === "inbox")];
-  assert.match(aws, /^▸ Agentic work system/);
-  assert.match(pay, /^▸ Markdown json blocks/);
-  assert.match(inbox, /^- Call Alex/);
+  assert.match(aws, /^▸ INPROGRESS Agentic work system/);
+  assert.match(pay, /^▸ INPROGRESS Markdown json blocks/);
+  assert.match(inbox, /^- INBOX {6}Call Alex/);
   assert.match(pay, /  ●$/, "a mission with an unread session ends in a dot (no count)");
   assert.doesNotMatch(aws, /●/);
   assert.equal(aws.indexOf("Agentic"), pay.indexOf("Markdown"));
@@ -85,7 +85,7 @@ test("outline: Ctrl+C n/p/u targets — headings, parents, DONE missions", () =>
   assert.equal(o.nextHeading(r.refs, pay, -1), aws);
   // Closed missions open like the others and their parent is the DONE / WONT line.
   const old = lineOf(r, (x) => x.head && x.id === "old");
-  assert.match(r.text.split("\n")[old], /DONE {2}Install tools/);
+  assert.match(r.text.split("\n")[old], /DONE {7}Install tools/);
   assert.ok(r.text.includes("Install and verify"));
   assert.equal(o.parentIndex(r.refs, old), lineOf(r, (x) => x.kind === "toggle" && x.which === "done"));
 });
@@ -96,7 +96,13 @@ test("outline: hand-set order inside each section; filters narrow items and show
   const s = snap(); s.missions[0].order = 30;
   r = o.render(s, { now });
   assert.ok(lineOf(r, (x) => x.head && x.id === "pay") < lineOf(r, (x) => x.head && x.id === "aws"), "lower order goes first");
-  assert.match(r.text, /INPROGRESS \(2\)/);
+  assert.doesNotMatch(r.text, /^(INPROGRESS|BLOCKED|INBOX) \(\d+\)$/m, "no state sections");
+  // S: sorted by attention, his own order inside each state; the header says so.
+  const b = snap(); b.missions[1].state = "BLOCKED"; b.inbox[0].state = "FOLLOWING";
+  r = o.render(b, { now, sortByState: true });
+  const at = (pred) => lineOf(r, pred);
+  assert.ok(at((x) => x.head && x.id === "pay") < at((x) => x.kind === "inbox") && at((x) => x.kind === "inbox") < at((x) => x.head && x.id === "aws"));
+  assert.match(r.text.split("\n")[0], /sorted: state/);
   r = o.render(snap(), { now, filter: { kind: "text", value: "json" } });
   assert.match(r.text.split("\n")[0], /filter: "json"/);
   assert.ok(r.text.includes("Markdown json blocks") && !r.text.includes("Agentic work system"));
@@ -107,14 +113,16 @@ test("outline: hand-set order inside each section; filters narrow items and show
   assert.ok(r.text.includes("Agentic work system") && !r.text.includes("Markdown json"));
 });
 
-test("outline: a BLOCKED mission shows why under its title, even folded", () => {
+test("outline: a BLOCKED mission shows why under its title once open (TAB), not folded", () => {
   const s = snap();
   Object.assign(s.missions[1], { state: "BLOCKED", blockedBy: { text: "waiting on DNS fix", actor: "codex:01a2", at: "2026-12-15 10:00" } });
-  const r = o.render(s, { now });
+  assert.ok(!o.render(s, { now }).text.includes("blocked by"), "folded: the keyword is enough");
+  const r = o.render(s, { now, open: new Map([["pay", true]]) });
   const head = lineOf(r, (x) => x.head && x.id === "pay");
   const lines = r.text.split("\n");
-  assert.match(lines[head - 1], /^BLOCKED \(1\)$/);
-  assert.equal(lines[head + 1], "    blocked by: waiting on DNS fix");
+  assert.match(lines[head], /^▾ BLOCKED {4}Markdown json blocks/);
+  assert.ok(head > lineOf(r, (x) => x.head && x.id === "aws"), "a state change keeps the row where it was");
+  assert.equal(lines[head + 1], " ".repeat(13) + "blocked by: waiting on DNS fix");
   assert.equal(o.parentIndex(r.refs, head + 1), head);
 });
 
@@ -161,9 +169,9 @@ test("titles show without the mission's own issue key", () => {
 });
 
 test("outline: a long blocked-by reason is cut to one line", () => {
-  const long = "Waiting for an owner of the-ci-service-principal to add the GitHub OIDC federated credential for environment:performance";
+  const long = "Waiting for an owner of nonprod-ci-sp to add the GitHub OIDC federated credential for environment:performance";
   const m = { id: "b", title: "Blocked one", state: "BLOCKED", jira: [], order: 1, tags: [], subtasks: { done: 0, total: 0 }, subtaskList: [], sessions: [], links: [], blockedBy: { text: long, actor: "codex", at: "x" } };
-  const line = o.render({ missions: [m], inbox: [], sessions: [], attention: [], hidden: { helper: 0, test: 0 } }, { now }).text.split("\n").find((l) => l.includes("blocked by"));
+  const line = o.render({ missions: [m], inbox: [], sessions: [], attention: [], hidden: { helper: 0, test: 0 } }, { now, open: new Map([["b", true]]) }).text.split("\n").find((l) => l.includes("blocked by"));
   assert.ok(line.length <= 95 && line.endsWith("…"), line);
 });
 
@@ -198,9 +206,9 @@ test("subtasks: open ones and the last 3 done show; earlier done fold behind one
 test("outline: a FOLLOWING mission shows what it waits on under its title", () => {
   const s = snap();
   Object.assign(s.missions[1], { state: "FOLLOWING", waitingOn: { text: "PR review from platform", actor: "human", at: "2026-12-17 10:00" } });
-  const r = o.render(s, { now });
+  const r = o.render(s, { now, open: new Map([["pay", true]]) });
   const head = lineOf(r, (x) => x.head && x.id === "pay");
-  assert.equal(r.text.split("\n")[head + 1], "    waiting on: PR review from platform");
+  assert.equal(r.text.split("\n")[head + 1], " ".repeat(13) + "waiting on: PR review from platform");
   assert.equal(o.parentIndex(r.refs, head + 1), head);
 });
 
@@ -225,7 +233,7 @@ test("fold levels: 1 missions, 2 Sessions only, 3 Subtasks with earlier done fol
 test("why-lines reach at most the end of the subtask counter column", () => {
   const s = snap();
   Object.assign(s.missions[1], { state: "FOLLOWING", waitingOn: { text: "x".repeat(200), actor: "human", at: "x" } });
-  const r = o.render(s, { now });
+  const r = o.render(s, { now, open: new Map([["pay", true]]) });
   const head = lineOf(r, (x) => x.head && x.id === "pay");
   assert.equal(r.text.split("\n")[head + 1].length, 67);
 });

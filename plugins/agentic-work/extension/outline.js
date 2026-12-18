@@ -18,7 +18,9 @@
 // col 0 fold mark (or "-" for inbox), col 2 title. There is no priority: order is set by hand
 // (Shift+↑/↓) and the top of a section is the most important.
 
-const SECTION_ORDER = ["BLOCKED", "INPROGRESS", "FOLLOWING", "INBOX", "LATER", "SOME_DAY", "DONE", "WONT"];
+// Attention order: what needs Johan most comes first. One list in his own order by default;
+// S sorts it by this order (his order inside each state). DONE / WONT fold away at the bottom.
+const SECTION_ORDER = ["BLOCKED", "FOLLOWING", "INPROGRESS", "INBOX", "LATER", "SOME_DAY", "DONE", "WONT"];
 const CLOSED = ["DONE", "WONT"];
 // Session status as a short word; the extension colours the ones that need you.
 const STATUS_WORD = {
@@ -110,7 +112,7 @@ const sessionMatches = (s, f) => !f || (f.kind === "needs" ? ATTN.includes(s.sta
 function render(snap, {
   now = Date.now(), open = new Map(), subOpen = new Map(), defaultFold = 0,
   showDone = false, showOthers = false, showArchived = false, filter = null,
-  attnOpen = new Map(), showAllAttention = false, pending = 0,
+  attnOpen = new Map(), showAllAttention = false, pending = 0, sortByState = false,
 } = {}) {
   const lines = [];
   const refs = [];
@@ -121,7 +123,7 @@ function render(snap, {
   const isSubOpen = (k) => (subOpen.has(k) ? subOpen.get(k) : defaultFold >= 2);
   const groupOpen = (id, g, level) => { const k = subKey(id, g); return subOpen.has(k) ? subOpen.get(k) : defaultFold >= level; };
 
-  const view = filter ? `filter: ${filterLabel(filter)}` : "";
+  const view = [sortByState ? "sorted: state" : "", filter ? `filter: ${filterLabel(filter)}` : ""].filter(Boolean).join("   ");
   const upd = pending ? `↻ ${pending > 0 ? `${pending} new` : "changes"} · g to show` : "";
   const TITLE = "Getting Things Done";
   push(`${TITLE}${view ? "   " + view : ""}${upd ? "   " + upd : ""}`.padEnd(ROW_W - 8) + "C-c menu", upd ? { kind: "header", pendingCol: `${TITLE}${view ? "   " + view : ""}   `.length } : null);
@@ -134,6 +136,9 @@ function render(snap, {
     ...snap.inbox.map((i) => ({ ...i, kind: "inbox" })),
   ].filter((it) => itemMatches(it, filter));
   const order = (group) => group.sort(byOrder);
+  const byState = (a, b) => SECTION_ORDER.indexOf(a.state) - SECTION_ORDER.indexOf(b.state);
+  const active = order(items.filter((i) => !CLOSED.includes(i.state)));
+  if (sortByState) active.sort(byState); // stable: his own order inside each state
 
   const sessLine = (x, indent, width, ref, mark = "") => push(`${indent}${mark}${pad(x.archived ? "archived" : word(x.status), 8)} ${pad(x.title || x.id, width)} ${x.provider}${x.lastActivity ? ` · ${ago(x.lastActivity, now)}` : ""}`, ref);
 
@@ -168,7 +173,7 @@ function render(snap, {
     const sref = { ...ref, sub: t.index, subText: t.text, subDone: t.done, subState: t.state, subParent: t.parent < 0 ? undefined : list[t.parent].text, dim: t.done, subSessions: mine.length, subKids: kids.length };
     push(...withLinks(row.padEnd(ROW_W), sref, t.links));
     const under = `${ind}  ${" ".repeat(KW_W + 1)}`;
-    if (t.state === "BLOCKED" && t.reason) push(why(`${under}blocked by: `, t.reason), { ...sref, subWhy: true, dim: false });
+    if (t.state === "BLOCKED" && t.reason) push(why(`${under}blocked by: `, t.reason), { ...sref, subWhy: true, dim: false, blocked: true });
     if (t.state === "FOLLOWING" && t.reason) push(why(`${under}waiting on: `, t.reason), { ...sref, subWhy: true, dim: true });
     if (!so) return;
     mine.forEach((x) => sessLine(x, under, 40, { kind: "session", id: x.id, provider: x.provider, parent: it.id, parentSub: t.text }));
@@ -177,7 +182,8 @@ function render(snap, {
 
   const item = (it, ind, section) => {
     const closed = CLOSED.includes(it.state);
-    const label = section === "closed" ? `${pad(it.state, 5)} ` : "";
+    // Keyword column at the start of every row, so a state change never moves the row.
+    const label = `${pad(it.state, KW_W)} `;
     if (it.kind === "inbox") {
       push(...withLinks(`${ind}- ${label}${pad(showTitle(it), TITLE_W - label.length)}${cells("", "", "")}`, { kind: "inbox", key: it.key, head: true, dim: closed, section }, (it.jira || []).map((key) => ({ kind: "jira", key }))));
       return;
@@ -193,16 +199,17 @@ function render(snap, {
     const ss = [...it.sessions];
     // A session linked to a subtask that no longer exists (renamed/removed) shows at mission level.
     const missionSessions = ss.filter((x) => !x.subtask || !known.has(x.subtask));
-    const hasChildren = list.length || ss.length;
+    const whyOf = it.state === "BLOCKED" ? it.blockedBy : it.state === "FOLLOWING" ? it.waitingOn : null;
+    const hasChildren = list.length || ss.length || whyOf;
     const opened = hasChildren && isOpen(it.id);
     const ref = { kind: "mission", id: it.id };
     push(...withLinks(`${ind}${!hasChildren ? " " : opened ? "▾" : "▸"} ${label}${pad(showTitle(it), TITLE_W - label.length)}${cells(subs, dot, need)}`, { ...ref, head: true, dim: closed, section }, it.links));
-    // Why it is blocked, always visible (the reason given when it moved to BLOCKED).
-    // One line, cut to the row grid: a hint of what blocks it; the mission file has the full reason.
-    if (it.state === "BLOCKED" && it.blockedBy) push(why(`${ind}    blocked by: `, it.blockedBy), { ...ref, blocked: true });
-    // FOLLOWING is delegated: someone else moves it. Show what we are waiting on, the same way.
-    if (it.state === "FOLLOWING" && it.waitingOn) push(why(`${ind}    waiting on: `, it.waitingOn), { ...ref, waiting: true, dim: true });
     if (!opened) return;
+    // Why it is blocked / what it waits on: the keyword says the state; the reason shows once
+    // the mission is open (TAB). One line, cut to the grid; the mission file has the full reason.
+    const whyLead = `${ind}${" ".repeat(2 + KW_W + 1)}`;
+    if (it.state === "BLOCKED" && it.blockedBy) push(why(`${whyLead}blocked by: `, it.blockedBy), { ...ref, blocked: true });
+    if (it.state === "FOLLOWING" && it.waitingOn) push(why(`${whyLead}waiting on: `, it.waitingOn), { ...ref, waiting: true, dim: true });
     if (missionSessions.length) {
       push(`${ind}    Sessions`, { ...ref, group: "sessions" });
       missionSessions.forEach((x) => sessLine(x, `${ind}      `, 40, { kind: "session", id: x.id, provider: x.provider, parent: it.id }));
@@ -214,16 +221,6 @@ function render(snap, {
     }
     push("");
   };
-
-  const section = (state) => {
-    const group = order(items.filter((i) => i.state === state));
-    if (!group.length) return;
-    push(`${state} (${group.length})`);
-    group.forEach((it) => item(it, "", state));
-    if (lines[lines.length - 1] !== "") push("");
-  };
-  // 1. BLOCKED comes first (only when something is blocked), with why under each title.
-  section("BLOCKED");
 
   // 2. Attention queue: only approvals and questions. Grouped by mission, in the order the
   // missions appear below (sections, then hand-set order); sessions without a mission come last.
@@ -241,8 +238,9 @@ function render(snap, {
     groups.push(g);
   }
   const pos = new Map();
-  [...snap.missions].sort((a, b) => (SECTION_ORDER.indexOf(a.state) - SECTION_ORDER.indexOf(b.state)) || byOrder({ ...a, kind: "mission" }, { ...b, kind: "mission" }))
-    .forEach((m, i) => pos.set(m.id, i));
+  // Missions in the order the list below shows them; closed ones after.
+  [...active.filter((x) => x.kind === "mission"), ...snap.missions.filter((m) => CLOSED.includes(m.state)).map((m) => ({ ...m, kind: "mission" })).sort(byOrder)]
+    .forEach((m, i) => { if (!pos.has(m.id)) pos.set(m.id, i); });
   groups.sort((a, b) => (a.mid ? pos.get(a.mid) ?? 1e6 : 1e9) - (b.mid ? pos.get(b.mid) ?? 1e6 : 1e9));
   const single = (s, indent, withMission) => {
     const where = withMission ? (s.missions?.length ? `→ ${showTitle(missionsById.get(s.missions[0])) || s.missions[0]}` : s.suggested?.length ? `? ${showTitle(missionsById.get(s.suggested[0])) || s.suggested[0]}` : "") : "";
@@ -263,8 +261,9 @@ function render(snap, {
   if (groups.length > ATTN_CAP) push(`  ${showAllAttention ? "▾ show fewer" : `▸ ${groups.length - ATTN_CAP} more`}`, { kind: "toggle", which: "attn" });
   push("");
 
-  // 3. The other active sections.
-  for (const state of SECTION_ORDER) if (!CLOSED.includes(state) && state !== "BLOCKED") section(state);
+  // 3. One list of open work: missions, then inbox lines, in his order (or sorted by state).
+  active.forEach((it) => item(it, "", "active"));
+  if (active.length && lines[lines.length - 1] !== "") push("");
   // DONE / WONT: one foldable line; inside, missions open and navigate like the others.
   const closedItems = order(items.filter((i) => CLOSED.includes(i.state)));
   if (closedItems.length) {
@@ -363,10 +362,11 @@ Press \`Ctrl+C\`, then a key. If you pause, a menu shows what each key does.
 | P | Promote inbox item to a mission |
 | X | Delete mission (moved to .trash/, restorable) or inbox item |
 | t | Set state (fast keys: i p f b l s d w); on a subtask, its keyword (o p f b d w; o = open) |
-| Shift+← / Shift+→ | Previous / next state; on a subtask: open → INPROGRESS → FOLLOWING → BLOCKED → DONE (BLOCKED, FOLLOWING, WONT ask why) |
+| S (or Ctrl+C s) | Sort the list by attention (BLOCKED, FOLLOWING, INPROGRESS, INBOX, LATER, SOME_DAY) / back to your own order |
+| Shift+← / Shift+→ | Previous / next state (the row stays where it is); on a subtask: open → INPROGRESS → FOLLOWING → BLOCKED → DONE (BLOCKED, FOLLOWING, WONT ask why) |
 | Alt+→ / Alt+← | Subtask (with its children) under the one above / up one level |
 | Alt+Enter | New subtask after the one under the cursor, same level |
-| Shift+↑ / Shift+↓ (or Alt+↑ / Alt+↓) | Move what is under the cursor: a mission or inbox item in its section, a session in its mission or subtask, an open subtask among its open siblings, with its children |
+| Shift+↑ / Shift+↓ (or Alt+↑ / Alt+↓) | Move what is under the cursor: a mission or inbox item in the list (sorted by state: among its own state), a session in its mission or subtask, an open subtask among its open siblings, with its children |
 | Cmd+Z / Ctrl+Z (or Ctrl+/) | Undo your latest change to the work items; again goes one further back. Agents' later changes to other lines stay |
 | Shift+Cmd+Z / Ctrl+Shift+Z | Redo your latest undo |
 | p | Add a progress line |

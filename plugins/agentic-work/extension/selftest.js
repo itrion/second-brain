@@ -215,7 +215,7 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     getMenu()?.items.find((i) => i.key === "x")?.run();
     getMenu()?.qp.hide();
     const cleared2 = await until(() => !outline.document.lineAt(0).text.includes("filter"));
-    step("ctrlCMenu", noMenu && ["n", "p", "u", "f", "C-c"].every((k) => keys.includes(k)) && !keys.includes("s") && !!filtered && !!cleared2, { noMenu, keys, filtered: !!filtered, cleared: !!cleared2 });
+    step("ctrlCMenu", noMenu && ["n", "p", "u", "f", "C-c"].every((k) => keys.includes(k)) && keys.includes("s") && !!filtered && !!cleared2, { noMenu, keys, filtered: !!filtered, cleared: !!cleared2 });
 
     // 7e. An agent attaches a PR link to a subtask: the line ends in "↗ 1" and hovering it shows the PR.
     await tool("work_add_link", { mission: mission.id, subtask: "regression", url: "https://github.com/o/web-app/pull/3021" });

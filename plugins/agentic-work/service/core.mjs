@@ -537,8 +537,9 @@ export function inboxEdits(text, key, op) {
   const start = lineStart(item.line);
   const end = start + lines[item.line].length;
   if (op.type === "move") {
-    // Swap with the neighbour of the same state (the outline shows inbox items by state).
-    const same = parseInbox(text).filter((i) => i.state === item.state);
+    // Swap with the next open item (or, sorted by state, the next one of the same state).
+    const closed = (s) => s === "DONE" || s === "WONT";
+    const same = parseInbox(text).filter((i) => (op.scope === "state" || closed(item.state) ? i.state === item.state : !closed(i.state)));
     const other = same[same.findIndex((i) => i.key === key) + (op.dir < 0 ? -1 : 1)];
     if (!other) return [];
     const os = lineStart(other.line);
