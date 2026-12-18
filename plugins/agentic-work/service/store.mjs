@@ -4,6 +4,7 @@
 //   saves only if the buffer was clean; otherwise the human's save persists it.
 // - A file that isn't open is written to disk atomically.
 // - Every change is appended to <root>/.changes.jsonl with its actor.
+import { History, reverse, minimalEdit } from "./history.mjs";
 import fs from "node:fs";
 import { codexThreadArchive } from "./codex-archive.mjs";
 import path from "node:path";
@@ -32,6 +33,7 @@ export class WorkStore extends EventEmitter {
     this.open = new Map(); // uri -> { text, version, conn }
     this.locks = new Map(); // file -> promise chain
     this.ownWrites = new Map(); // file -> content we just wrote (to ignore our own watcher events)
+    this.history = new History(this.root); // every version of every work file, for undo
     this.missions = [];
     this.inbox = [];
     fs.mkdirSync(this.missionsDir, { recursive: true });
@@ -55,8 +57,11 @@ export class WorkStore extends EventEmitter {
   missionFile(id) { return path.join(this.missionsDir, id, "mission.md"); }
   readText(file) {
     const doc = this.open.get(this.uriOf(file));
-    if (doc) return doc.text;
-    try { return fs.readFileSync(file, "utf8"); } catch { return ""; }
+    if (doc) { this.history.seed(file, doc.text); return doc.text; }
+    let text = "";
+    try { text = fs.readFileSync(file, "utf8"); } catch {}
+    this.history.seed(file, text);
+    return text;
   }
 
   load() {
@@ -96,7 +101,9 @@ export class WorkStore extends EventEmitter {
     });
     conn.onNotification("textDocument/didSave", ({ textDocument: d, reason }) => {
       if (!this.mine(d.uri) || reason === "agent-edit") return; // the edit itself is already logged
-      this.log({ actor: "human", kind: "save", target: path.relative(this.root, fileURLToPath(d.uri)) });
+      const file = fileURLToPath(d.uri);
+      this.log({ actor: "human", kind: "save", target: path.relative(this.root, file) });
+      this.observeDisk(file);
     });
     conn.on("close", () => {
       for (const [uri, doc] of this.open) if (doc.conn === conn) this.open.delete(uri);
@@ -116,14 +123,15 @@ export class WorkStore extends EventEmitter {
   }
 
   /** Apply edits computed from the file's current text (buffer if open, else disk). */
-  change(file, compute, { actor, kind, target, note }) {
-    const extra = note ? { note } : {};
+  change(file, compute, { actor, kind, target, note, undoes }) {
+    const extra = { ...(note ? { note } : {}), ...(undoes ? { undoes } : {}) };
     return this.withLock(file, async () => {
       const uri = this.uriOf(file);
       for (let attempt = 1; attempt <= 6; attempt++) {
         const doc = this.open.get(uri);
         if (doc && !doc.conn.closed) {
-          const edits = compute(doc.text);
+          const before = doc.text;
+          const edits = compute(before);
           if (!edits.length) return { via: "editor-buffer", applied: true, noop: true };
           const lsp = edits.map((e) => ({ range: { start: offsetToPos(doc.text, e.start), end: offsetToPos(doc.text, e.end) }, newText: e.newText }));
           let res;
@@ -138,7 +146,8 @@ export class WorkStore extends EventEmitter {
             continue;
           }
           if (res?.applied) {
-            this.log({ actor, kind, target, ...extra, via: "editor-buffer", attempt, saved: !!res.saved });
+            const v = this.history.record(file, before, applyEdits(before, edits), { actor, kind, ...extra });
+            this.log({ actor, kind, target, ...extra, via: "editor-buffer", attempt, saved: !!res.saved, ...(v ? { version: v.id } : {}) });
             this.reload();
             return { via: "editor-buffer", applied: true, saved: !!res.saved };
           }
@@ -156,7 +165,8 @@ export class WorkStore extends EventEmitter {
         fs.writeFileSync(tmp, next);
         fs.renameSync(tmp, file);
         this.ownWrites.set(file, next);
-        this.log({ actor, kind, target, ...extra, via: "disk" });
+        const v = this.history.record(file, text, next, { actor, kind, ...extra });
+        this.log({ actor, kind, target, ...extra, via: "disk", ...(v ? { version: v.id } : {}) });
         this.reload();
         return { via: "disk", applied: true };
       }
@@ -174,15 +184,63 @@ export class WorkStore extends EventEmitter {
   watch() {
     try {
       this.watcher = fs.watch(this.root, { recursive: true }, (_e, name) => {
-        if (!name || name.startsWith(".changes") || name.startsWith(".trash") || name.includes(".tmp-")) return;
+        if (!name || name.startsWith(".changes") || name.startsWith(".trash") || name.startsWith(".history") || name.includes(".tmp-")) return;
         const file = path.join(this.root, name);
         if (this.ownWrites.has(file)) {
           try { if (fs.readFileSync(file, "utf8") === this.ownWrites.get(file)) return; } catch {}
           this.ownWrites.delete(file);
         }
+        if (file.endsWith(".md")) this.observeDisk(file);
         this.reload();
       });
     } catch { /* recursive watch unsupported: rely on editor notifications */ }
+  }
+
+  // A file changed on disk without going through change(): a save from an editor (human) or another
+  // program. Keep it as a version so it can be undone too.
+  observeDisk(file) {
+    let text;
+    try { text = fs.readFileSync(file, "utf8"); } catch { return; }
+    const human = this.open.has(this.uriOf(file));
+    const v = this.history.observe(file, text, { actor: human ? "human" : "external", kind: human ? "save" : "edit" });
+    if (v && !human) this.log({ actor: "external", kind: "edit", target: v.file, version: v.id });
+  }
+
+  // ---------------------------------------------------------------- undo
+  // Undo reverses the actor's latest change that isn't undone yet; pressing it again goes further
+  // back. Redo reverses the latest undo, until the actor makes a new change. `version` undoes one
+  // specific change, whoever made it (e.g. a save that dropped a line). Undo and redo are changes
+  // themselves, so they show in the log and in history.
+  history_(opts = {}) {
+    const file = opts.mission ? this.findMission(opts.mission).file : null;
+    const all = this.history.all(file);
+    return all.map(({ before, after, ...v }) => ({ ...v, summary: summarize(before, after) })).reverse().slice(0, opts.limit || 50);
+  }
+
+  async undo(actor = "human", { redo = false, version } = {}) {
+    const all = this.history.all();
+    const undone = new Set(all.filter((v) => v.undoes).map((v) => v.undoes));
+    let v;
+    if (version) {
+      v = all.find((x) => x.id === version || x.id.startsWith(version));
+      if (!v) throw new Error(`version not found: ${version}`);
+    } else if (redo) {
+      const lastNew = [...all].reverse().find((x) => x.actor === actor && x.kind !== "undo" && x.kind !== "redo");
+      v = [...all].reverse().find((x) => x.actor === actor && x.kind === "undo" && !undone.has(x.id) && (!lastNew || x.ts >= lastNew.ts));
+      if (!v) return { undone: false, reason: "nothing to redo" };
+    } else {
+      v = [...all].reverse().find((x) => x.actor === actor && x.kind !== "undo" && !undone.has(x.id));
+      if (!v) return { undone: false, reason: "nothing to undo" };
+    }
+    const file = path.join(this.root, v.file);
+    let conflict = false;
+    await this.change(file, (text) => {
+      const r = reverse(text, v.before, v.after);
+      if (r.conflict) { conflict = true; return []; }
+      return r.text === text ? [] : [minimalEdit(text, r.text)];
+    }, { actor, kind: redo ? "redo" : "undo", target: v.file, undoes: v.id });
+    if (conflict) throw new Error(`can't ${redo ? "redo" : "undo"} ${v.kind} on ${v.file}: those lines changed again since`);
+    return { undone: true, version: v.id, kind: v.kind, by: v.actor, file: v.file, ts: v.ts, summary: summarize(v.before, v.after) };
   }
 
   // ---------------------------------------------------------------- operations
@@ -466,4 +524,13 @@ export class WorkStore extends EventEmitter {
       hidden: this.sessions.hiddenCounts?.() || { helper: 0, test: 0 },
     };
   }
+}
+
+// One line describing a change: the first added / removed lines.
+function summarize(before, after) {
+  const a = new Set(before.split("\n")), b = new Set(after.split("\n"));
+  const added = after.split("\n").filter((l) => l.trim() && !a.has(l));
+  const removed = before.split("\n").filter((l) => l.trim() && !b.has(l));
+  const show = (l) => l.trim().replace(/\s+/g, " ").slice(0, 70);
+  return [...removed.slice(0, 2).map((l) => `- ${show(l)}`), ...added.slice(0, 2).map((l) => `+ ${show(l)}`)].join("  ") + (removed.length + added.length > 4 ? "  …" : "");
 }

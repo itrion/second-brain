@@ -102,7 +102,7 @@ const call = async (method, params) => {
   }
   // A change made from this window is the user's own: its redraw must never be held back, even
   // when a prompt (a BLOCKED reason, a pick list) kept the command open for a while.
-  const mutates = !/^work\/(snapshot|get|list|find)/.test(method);
+  const mutates = !/^work\/(snapshot|get|list|find|history)/.test(method);
   if (mutates) lastUserAction = Date.now();
   try { return await conn.request(method, params); } catch (e) { report(e); return null; } finally { if (mutates) lastUserAction = Date.now(); }
 };
@@ -495,6 +495,33 @@ const commands = {
   },
   board: () => board.open(snap),
 
+  // Cmd+Z / Ctrl+Z in the outline: undo your latest change to the work items (again: one further
+  // back); Shift+Cmd+Z redoes. Agents' later changes to other lines stay.
+  async undo(redo = false) {
+    const r = await call("work/undo", { redo });
+    if (!r) return;
+    if (!r.undone) { vscode.window.setStatusBarMessage(`Agentic Work: ${r.reason}`, 3000); return; }
+    vscode.window.setStatusBarMessage(`Agentic Work: ${redo ? "redid" : "undid"} ${r.kind}${r.by !== "human" ? ` by ${r.by}` : ""} · ${r.summary}`, 6000);
+  },
+  redo: () => commands.undo(true),
+  // Ctrl+C h: recent changes (the mission under the cursor, else all); pick one to undo it,
+  // whoever made it, e.g. a save that dropped a subtask. Redo (Shift+Cmd+Z) brings it back.
+  async history() {
+    const r = currentRef();
+    const mission = r?.kind === "mission" ? r.id : r?.parent || undefined;
+    const list = await call("work/history", { mission, limit: 60 });
+    if (!list) return;
+    if (!list.length) { vscode.window.setStatusBarMessage("Agentic Work: no changes recorded yet", 3000); return; }
+    const pick = await vscode.window.showQuickPick(list.map((v) => ({
+      label: `${v.kind}${v.undoes ? " (undo)" : ""}`,
+      description: `${v.actor} · ${new Date(v.ts).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}${mission ? "" : ` · ${v.file.replace(/^missions\//, "").replace(/\/mission\.md$/, "")}`}`,
+      detail: v.summary, v,
+    })), { title: mission ? "Changes to this mission — pick one to undo it" : "Recent changes — pick one to undo it", matchOnDescription: true, matchOnDetail: true });
+    if (!pick) return;
+    const u = await call("work/undo", { version: pick.v.id });
+    if (u?.undone) vscode.window.setStatusBarMessage(`Agentic Work: undid ${u.kind} by ${u.by} · ${u.summary}`, 6000);
+  },
+
   // o: open the mission's first session in its own app (on a session line, that session).
   // The order is yours (Shift+Up/Down), so the top session is the one you sweep to.
   // Clears its dot: opening it is reading it. Approve / answer stay until really answered.
@@ -859,6 +886,7 @@ const MENU = [
   { key: "o", label: "open link…", ctx: ["outline", "work"], run: () => commands.openLinks() },
   { key: "l", label: "link session", ctx: ["outline"], run: () => commands.link() },
   { key: "d", label: "delete…", ctx: ["outline", "work"], run: () => commands.delete() },
+  { key: "h", label: "history / undo…", ctx: ["outline", "work"], run: () => commands.history() },
   { key: "a", label: "outline", ctx: ALL, run: () => openOutline() },
   { key: "c", label: "capture to inbox", ctx: ALL, run: () => commands.capture() },
   { key: "?", label: "all keys", ctx: ALL, run: () => commands.help() },

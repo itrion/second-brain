@@ -106,6 +106,8 @@ const server = net.createServer((sock) => {
   conn.onRequest("work/createMission", (p) => store.createMission(p, who(p)));
   conn.onRequest("work/promote", (p) => store.promote(p.key, who(p)));
   conn.onRequest("work/deleteMission", (p) => store.deleteMission(p.mission, who(p)));
+  conn.onRequest("work/undo", (p) => store.undo(who(p), { redo: !!p.redo, version: p.version }));
+  conn.onRequest("work/history", (p) => store.history_({ mission: p.mission, limit: p.limit }));
   conn.onRequest("work/writeNote", (p) => store.writeNote(p.mission, p.name, p.content, who(p)));
   conn.onRequest("work/ackSession", (p) => store.ackSession(p.provider, p.id, who(p)));
   conn.onRequest("work/archiveSession", (p) => store.archiveSession(p.provider, p.id, who(p), { archive: p.archive !== false }));

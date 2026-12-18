@@ -23,6 +23,9 @@ const HELP = `aw — update Johan's work items (missions and inbox)
   aw check <mission> <text…> [--undo]   tick (or untick) the subtask containing <text>
   aw note <mission> <name.md> [file]    write a note in the mission folder (content from file or stdin)
   aw capture <text…>                    capture a small item in the inbox
+  aw history [mission]                  recent changes (newest first) with their version ids
+  aw undo [--version <id>]              undo your latest change (again: one further back), or one specific change
+  aw redo                               redo your latest undo
   aw new <title…> [--jira KEY]          create a mission (only when Johan asks for one); links your session.
                                         The issue key goes in --jira, not in the title
 
@@ -36,7 +39,7 @@ const pos = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "--json" || a === "--all" || a === "--undo" || a === "-h" || a === "--help") flags[a.replace(/^-+/, "")] = true;
-  else if (["--root", "--provider", "--session", "-p", "--subtask", "--url", "--jira"].includes(a)) flags[a.replace(/^-+/, "")] = argv[++i];
+  else if (["--root", "--provider", "--session", "-p", "--subtask", "--url", "--jira", "--version"].includes(a)) flags[a.replace(/^-+/, "")] = argv[++i];
   else pos.push(a);
 }
 const die = (msg, code = 2) => { process.stderr.write(`aw: ${msg}\n`); process.exit(code); };
@@ -118,6 +121,19 @@ const COMMANDS = {
     const r = await tools.work_create_mission({ title: text(0), ...(flags.jira ? { jira: flags.jira } : {}), ...me });
     if (me.session_id) await tools.work_link_session({ mission: r.id, ...me });
     return flags.json ? r : r.id;
+  },
+  history: async () => {
+    const r = await tools.work_history({ ...(rest[0] ? { mission: rest[0] } : {}), limit: 30 });
+    if (flags.json) return r;
+    return r.map((v) => `${v.id}  ${v.ts.slice(0, 16).replace("T", " ")}  ${v.actor}  ${v.kind}${v.undoes ? ` (of ${v.undoes})` : ""}  ${v.file}\n    ${v.summary}`).join("\n") || "no changes recorded yet";
+  },
+  undo: async () => {
+    const r = await tools.work_undo({ ...(flags.version ? { version: flags.version } : {}), ...me });
+    return flags.json || !r.undone ? r : `undid ${r.kind} by ${r.by} on ${r.file} (${r.ts.slice(0, 16).replace("T", " ")})\n    ${r.summary}`;
+  },
+  redo: async () => {
+    const r = await tools.work_undo({ redo: true, ...me });
+    return flags.json || !r.undone ? r : `redid ${r.file}\n    ${r.summary}`;
   },
   capture: async () => {
     need(1, "capture <text…>");

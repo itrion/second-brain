@@ -193,6 +193,21 @@
         "command": "agenticWork.openMain",
         "title": "Open the mission's first session",
         "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.undo",
+        "title": "Undo my latest change to the work items",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.redo",
+        "title": "Redo my latest undo",
+        "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.history",
+        "title": "Work history (pick a change to undo it)",
+        "category": "Agentic Work"
       }
     ],
     "languages": [
@@ -499,6 +514,31 @@
       {
         "key": "o",
         "command": "agenticWork.openMain",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "cmd+z",
+        "command": "agenticWork.undo",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "ctrl+z",
+        "command": "agenticWork.undo",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "ctrl+/",
+        "command": "agenticWork.undo",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "shift+cmd+z",
+        "command": "agenticWork.redo",
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "ctrl+shift+z",
+        "command": "agenticWork.redo",
         "when": "editorTextFocus && editorLangId == agentic-outline"
       }
     ],

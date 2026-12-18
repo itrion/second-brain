@@ -314,6 +314,7 @@ Press \`Ctrl+C\`, then a key. If you pause, a menu shows what each key does.
 | o | Open a link of this line (menu: ↑ ↓, Enter) | Open a link of this line | |
 | l | Link session (to a subtask on a subtask line) | | |
 | d | Delete mission / inbox item | | |
+| h | History: pick any change (by anyone) to undo it | History of this mission | |
 | a | Open the outline | Open the outline | Open the outline |
 | c | Capture to inbox | Capture to inbox | Capture to inbox |
 | ? | This help | This help | This help |
@@ -337,6 +338,8 @@ Press \`Ctrl+C\`, then a key. If you pause, a menu shows what each key does.
 | t | Set state (fast keys: i p f b l s d w) |
 | Shift+← / Shift+→ | Previous / next state |
 | Shift+↑ / Shift+↓ (or Alt+↑ / Alt+↓) | Move what is under the cursor: a mission or inbox item in its section, a session in its mission or subtask, an open subtask among the open ones |
+| Cmd+Z / Ctrl+Z (or Ctrl+/) | Undo your latest change to the work items; again goes one further back. Agents' later changes to other lines stay |
+| Shift+Cmd+Z / Ctrl+Shift+Z | Redo your latest undo |
 | p | Add a progress line |
 | s | Add a subtask |
 | a | Mark a session as read (clears its dot or its answer) |

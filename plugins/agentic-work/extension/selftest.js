@@ -173,6 +173,13 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     const subFollowed = await until(() => getRefs()[curLine()]?.subText === "Write docs" && outline.document.lineAt(curLine()).text.includes("Write docs"));
     step("moveSubtask", !!subMoved && !!subFollowed, { subMoved: !!subMoved, subFollowed: !!subFollowed });
 
+    // Cmd+Z undoes that move; Shift+Cmd+Z redoes it.
+    await vscode.commands.executeCommand("agenticWork.undo");
+    const undoneMove = await until(() => firstOpen() === "Add regression test");
+    await vscode.commands.executeCommand("agenticWork.redo");
+    const redoneMove = await until(() => firstOpen() === "Write docs");
+    step("undoRedo", !!undoneMove && !!redoneMove, { undoneMove: !!undoneMove, redoneMove: !!redoneMove });
+
     // 7d. Ctrl+C prefix: a quick second key runs without a menu; a pause shows the menu.
     await vscode.window.showTextDocument(outline.document, outline.viewColumn);
     await cursorOn((r) => r.parentSub === "Add regression test");
