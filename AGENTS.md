@@ -25,6 +25,10 @@ Its job is to help Johan:
 - `memory/`
   Durable personal preferences, learned communication style, and reusable context about how Johan wants the system to behave.
 
+## Repository Changes
+
+Commit changes to Second Brain and push them directly to `origin/main`.
+
 ## Publishing Rule
 
 - `work/` is the control layer.
