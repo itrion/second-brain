@@ -46,6 +46,27 @@ test("codex: running, then unread, ack clears it; a turn ending in a question ne
   assert.equal(statusOf(idx, "codex", id), "needs-input", "a plain-text question waits on Johan");
 });
 
+test("codex: scans a rollout in chunks and preserves a UTF-8 character split across appends", () => {
+  const { home, w } = fakeHome();
+  const id = "01a2646a-27e1-70d3-9b28-b5b799413cfc";
+  const meta = jl([{ timestamp: T(0), type: "session_meta", payload: { id, cwd: "/w/second-brain" } }]);
+  const padding = jl([{ payload: "x".repeat(1024 * 1024) }]);
+  const completion = Buffer.from(jl([{ timestamp: T(1), type: "event_msg", payload: { type: "task_complete", last_agent_message: "Revisión lista 🎉" } }]));
+  const split = completion.indexOf(Buffer.from("🎉")) + 1;
+  const f = w(`.codex/sessions/rollout-2026-12-11T09-23-28-${id}.jsonl`, Buffer.concat([
+    Buffer.from(meta + padding), completion.subarray(0, split),
+  ]));
+  const idx = new SessionIndex({ home });
+  idx.scan(NOW);
+  assert.equal(idx.get("codex", id).cwd, "/w/second-brain");
+  assert.equal(idx.get("codex", id).lastMessage, null);
+
+  fs.appendFileSync(f, completion.subarray(split));
+  assert.equal(idx.scan(NOW), true);
+  assert.equal(idx.get("codex", id).lastMessage, "Revisión lista 🎉");
+  assert.equal(idx.scan(NOW), false);
+});
+
 test("claude: hooks give needs-approval; transcript gives needs-input and unread", () => {
   const { home, w } = fakeHome();
   const id = "34ed69b3-0f73-47a6-a03a-a3f3ee02f1f3";

@@ -6,6 +6,7 @@
 //   Hooks   ~/.local/state/agentic-work/hook-events.jsonl
 import fs from "node:fs";
 import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { JIRA_RE } from "./core.mjs";
 
 // VS Code agent host session id -> Copilot SDK session id, read from the agent host log.
@@ -55,32 +56,39 @@ const isTitleText = (t) => t && !/^\s*(#|<)/.test(t);
 
 // ------------------------------------------------------------------ incremental line reader
 class Tail {
-  constructor() { this.files = new Map(); } // path -> { offset, rest, mtime }
+  constructor() { this.files = new Map(); }
   /** Calls onLine for each new complete line; returns true if the file changed. */
   read(file, onLine) {
     let st;
     try { st = fs.statSync(file); } catch { return false; }
     let rec = this.files.get(file);
     if (rec && rec.mtime === st.mtimeMs && rec.size === st.size) return false;
-    if (!rec || st.size < rec.offset) rec = { offset: 0, rest: "" };
+    if (!rec || st.size < rec.offset) rec = { offset: 0, rest: "", decoder: new StringDecoder("utf8") };
     const len = st.size - rec.offset;
     if (len > 0) {
+      // A rollout can be much larger than the maximum size of a JavaScript string.
+      const buf = Buffer.allocUnsafe(Math.min(len, 1024 * 1024));
       const fd = fs.openSync(file, "r");
-      const buf = Buffer.alloc(len);
-      fs.readSync(fd, buf, 0, len, rec.offset);
-      fs.closeSync(fd);
-      const text = rec.rest + buf.toString("utf8");
-      const lines = text.split("\n");
-      rec.rest = lines.pop();
-      for (const line of lines) {
-        if (!line) continue;
-        let obj;
-        try { obj = JSON.parse(line); } catch { continue; }
-        onLine(obj);
+      try {
+        while (rec.offset < st.size) {
+          const bytesRead = fs.readSync(fd, buf, 0, Math.min(buf.length, st.size - rec.offset), rec.offset);
+          if (!bytesRead) break;
+          const lines = (rec.rest + rec.decoder.write(buf.subarray(0, bytesRead))).split("\n");
+          rec.rest = lines.pop();
+          for (const line of lines) {
+            if (!line) continue;
+            let obj;
+            try { obj = JSON.parse(line); } catch { continue; }
+            onLine(obj);
+          }
+          rec.offset += bytesRead;
+        }
+      } finally {
+        fs.closeSync(fd);
       }
-      rec.offset = st.size;
     }
-    rec.mtime = st.mtimeMs; rec.size = st.size;
+    rec.mtime = st.mtimeMs;
+    rec.size = rec.offset;
     this.files.set(file, rec);
     return true;
   }
