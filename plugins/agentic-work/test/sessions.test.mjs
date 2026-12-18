@@ -231,3 +231,25 @@ test("copilot ask_user waits on Johan until the tool completes", () => {
   idx.scan(NOW);
   assert.notEqual(statusOf(idx, "copilot", id), "needs-input");
 });
+
+test("VS Code's agent session cache gives Copilot titles, thread names and archive state", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "aw-vsc-"));
+  const dir = path.join(home, "Library/Application Support/Code/User/workspaceStorage/abc");
+  fs.mkdirSync(dir, { recursive: true });
+  const ahp = "42f69a36-334a-4947-b8b6-207bde34a9c9";
+  const cache = [
+    { providerType: "openai-codex", resource: "openai-codex://route/local/x", label: "codex one" },
+    { providerType: "agent-host-copilotcli", resource: `agent-host-copilotcli:/${ahp}`, label: "PAY-1 details", archived: false, timing: { lastRequestStarted: 2 },
+      children: [{ label: "UI prototype review", archived: false }, { label: "old thread", archived: true }] },
+    { providerType: "agent-host-copilotcli", resource: "agent-host-copilotcli:/9b5838f9-1e18-48ab-99b5-27b0c0d47c95", label: "Gone", archived: true, timing: { created: 1 } },
+  ];
+  const db = path.join(dir, "state.vscdb");
+  execFileSync("sqlite3", [db, "create table ItemTable (key text primary key, value blob);"]);
+  execFileSync("sqlite3", [db, `insert into ItemTable values ('agentSessions.model.cache', '${JSON.stringify(cache).replace(/'/g, "''")}');`]);
+  const ix = new SessionIndex({ home });
+  const m = ix.readVsCodeAgentSessions();
+  assert.deepEqual(m.get(ahp), { label: "PAY-1 details", archived: false, t: 2, threads: ["UI prototype review"] });
+  assert.equal(m.get("9b5838f9-1e18-48ab-99b5-27b0c0d47c95").archived, true);
+  assert.equal(m.size, 2, "only Copilot entries");
+});

@@ -709,7 +709,7 @@ const commands = {
       const m = snap.missions.find((x) => x.id === r.id);
       const mine = new Set(m.sessions.map((x) => x.id));
       const cands = snap.sessions.filter((x) => !x.archived).sort((a, b) => mine.has(b.id) - mine.has(a.id) || (b.lastActivity || 0) - (a.lastActivity || 0));
-      const pick = await vscode.window.showQuickPick(cands.map((x) => ({ label: x.title, description: `${x.provider} · ${x.status}${mine.has(x.id) ? " · on this mission" : ""}`, x })), { placeHolder: `Session for subtask "${r.subText}"` });
+      const pick = await vscode.window.showQuickPick(cands.map((x) => ({ label: x.title, description: `${x.provider} · ${x.status}${mine.has(x.id) ? " · on this mission" : ""}`, detail: x.aliases?.length ? x.aliases.join(" · ") : undefined, x })), { placeHolder: `Session for subtask "${r.subText}"`, matchOnDetail: true });
       if (pick) await call("work/linkSession", { mission: r.id, provider: pick.x.provider, id: pick.x.id, subtask: r.subText });
       return;
     }
@@ -729,7 +729,7 @@ const commands = {
       if (pick) await call("work/linkSession", { mission: pick.id, provider: s.provider, id: s.id });
     } else {
       const unlinked = snap.sessions.filter((s) => !s.missions?.includes(r.id)).sort((a, b) => (b.suggested?.includes(r.id) ? 1 : 0) - (a.suggested?.includes(r.id) ? 1 : 0) || (b.lastActivity || 0) - (a.lastActivity || 0));
-      const pick = await vscode.window.showQuickPick(unlinked.map((s) => ({ label: s.title, description: `${s.provider} · ${s.status}${s.suggested?.includes(r.id) ? " · suggested" : ""}`, s })), { placeHolder: "Link which session?" });
+      const pick = await vscode.window.showQuickPick(unlinked.map((s) => ({ label: s.title, description: `${s.provider} · ${s.status}${s.suggested?.includes(r.id) ? " · suggested" : ""}`, detail: s.aliases?.length ? s.aliases.join(" · ") : undefined, s })), { placeHolder: "Link which session?", matchOnDetail: true });
       if (pick) await call("work/linkSession", { mission: r.id, provider: pick.s.provider, id: pick.s.id });
     }
   },

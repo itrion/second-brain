@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { execFileSync } from "node:child_process";
 import { JIRA_RE } from "./core.mjs";
 
 // VS Code agent host session id -> Copilot SDK session id, read from the agent host log.
@@ -282,12 +283,58 @@ export class SessionIndex {
     };
     walk(path.join(this.home, "Library/Application Support/Claude/claude-code-sessions"), 0);
     let changed = false;
+    // VS Code's agent session list: the titles it shows for Copilot sessions and which ones you
+    // archived there. Keyed by the agent host id, which maps to the Copilot session id.
+    for (const [ahp, e] of this.readVsCodeAgentSessions()) {
+      const sdk = copilotSdkId(ahp);
+      if (!sdk) continue;
+      if (e.archived) ids.add(`copilot:${sdk}`);
+      const s = this.sessions.get(`copilot:${sdk}`);
+      if (s && !s.titleFixed && e.label && s.title !== e.label) { s.title = e.label; changed = true; }
+      // VS Code can hold several chat threads in one session; their names help find it.
+      if (s && JSON.stringify(s.aliases || []) !== JSON.stringify(e.threads)) { s.aliases = e.threads; changed = true; }
+    }
     for (const [k, s] of this.sessions) {
       const a = ids.has(k);
       if (!!s.nativeArchived !== a) { s.nativeArchived = a; changed = true; }
     }
     this.nativeArchivedIds = ids;
     return changed;
+  }
+
+  /** agent host id -> { label, archived } from every VS Code workspace's agentSessions.model.cache.
+   *  A session can have several entries (one per chat thread); the most recently used wins. */
+  readVsCodeAgentSessions() {
+    const base = path.join(this.home, "Library/Application Support/Code/User/workspaceStorage");
+    this.vsCache ||= new Map(); // db file -> { mtime, entries }
+    let dirs = [];
+    try { dirs = fs.readdirSync(base); } catch { return new Map(); }
+    const out = new Map();
+    for (const d of dirs) {
+      const db = path.join(base, d, "state.vscdb");
+      let mtime = 0;
+      for (const f of [db, `${db}-wal`]) { try { mtime = Math.max(mtime, fs.statSync(f).mtimeMs); } catch {} }
+      if (!mtime) continue;
+      let c = this.vsCache.get(db);
+      if (!c || c.mtime !== mtime) {
+        let entries = [];
+        try {
+          const raw = execFileSync("sqlite3", ["-readonly", db, "select value from ItemTable where key='agentSessions.model.cache'"], { encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] });
+          if (raw.trim()) entries = JSON.parse(raw).filter((e) => e.providerType === "agent-host-copilotcli");
+        } catch {}
+        c = { mtime, entries };
+        this.vsCache.set(db, c);
+      }
+      for (const e of c.entries) {
+        const ahp = /agent-host-copilotcli:\/([0-9a-f-]{36})/.exec(String(e.resource || ""))?.[1];
+        if (!ahp) continue;
+        const t = e.timing?.lastRequestStarted || e.timing?.created || 0;
+        const prev = out.get(ahp);
+        const threads = (e.children || []).filter((c) => !c.archived && c.label).map((c) => clip(c.label));
+        if (!prev || t >= prev.t) out.set(ahp, { label: e.label ? clip(e.label) : prev?.label, archived: !!e.archived, t, threads });
+      }
+    }
+    return out;
   }
 
   /** Scan all stores for new data. Returns true if anything changed. */
@@ -333,7 +380,7 @@ export class SessionIndex {
         try {
           const meta = parseFlatYaml(fs.readFileSync(path.join(dir, "workspace.yaml"), "utf8"));
           s.cwd = meta.cwd || s.cwd; s.branch = meta.branch || s.branch; s.client = meta.client_name || "copilot";
-          if (meta.name && meta.user_named === "true") s.title = clip(meta.name);
+          if (meta.name && meta.user_named === "true") { s.title = clip(meta.name); s.titleFixed = true; }
           else if (!s.title && meta.name) s.title = clip(meta.name);
         } catch {}
         s.metaRead = true;
@@ -454,6 +501,6 @@ export function publicSession(s, status) {
   return {
     provider: s.provider, id: s.id, client: s.client, title: s.title || "(untitled)", cwd: s.cwd, branch: s.branch,
     transcript: s.transcript, status, live: s.live, lastActivity: s.lastActivity, turnEndedAt: s.turnEndedAt,
-    lastMessage: s.lastMessage, jira: jiraKeys(s),
+    lastMessage: s.lastMessage, jira: jiraKeys(s), aliases: s.aliases || [],
   };
 }

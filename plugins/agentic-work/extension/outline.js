@@ -94,7 +94,7 @@ const showTitle = (it) => {
   }
   return t || String(it?.title || "");
 };
-const sessionMatches = (s, f) => !f || (f.kind === "needs" ? ATTN.includes(s.status) : f.kind === "text" ? String(s.title || "").toLowerCase().includes(String(f.value).toLowerCase()) : false);
+const sessionMatches = (s, f) => !f || (f.kind === "needs" ? ATTN.includes(s.status) : f.kind === "text" ? [s.title, ...(s.aliases || [])].join("\n").toLowerCase().includes(String(f.value).toLowerCase()) : false);
 
 // ---------------------------------------------------------------- render
 // open: Map missionId -> bool; subOpen: Map subKey -> bool. Missing entries use defaultFold
