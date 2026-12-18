@@ -2,14 +2,15 @@
 // Returns { text, refs } where refs[line] says which item that line belongs to.
 //
 // Layout (columns are fixed so headings never look nested by accident):
-//   ▸ Mission title                         ABC-1   2/5   1 needs you  ●
+//   ▸ Mission title                                   2/5 ● 1 needs you  ↗ 2
 //       blocked by: waiting on DNS fix        (BLOCKED missions only)
 //       waiting on: PR review from platform   (FOLLOWING missions only)
 //       Sessions
-//         ●        Session title            codex · 2h
-//       Subtasks
-//     ▸ [ ] Subtask text  · 1 session
-//             running  Session on that subtask   claude · 5m
+//         unread   Session title          codex · 2h   (first one: "o" on the mission opens it)
+//     ▸ Subtasks 2/5                          (folded until Alt+3 or TAB)
+//       ▸ [ ] Subtask text  · 1 session
+//               running  Session on that subtask   claude · 5m
+//       ▸ 4 earlier done                      (open with TAB or Alt+4)
 //   - Inbox item
 // col 0 fold mark (or "-" for inbox), col 2 title. There is no priority: order is set by hand
 // (Shift+↑/↓) and the top of a section is the most important.
@@ -50,12 +51,14 @@ const withLinks = (line, ref, links) => {
   if (!links?.length) return [line.trimEnd(), ref];
   return [`${line} ↗ ${links.length}`, { ...ref, links, linkCol: line.length + 1 }];
 };
-// Mission and inbox rows share one grid: fold mark, title, issue key, subtasks, unread dot,
-// "N need you". An empty cell keeps its width so nothing after it moves.
-const TITLE_W = 58, KEY_W = 12, SUBS_W = 6, NEED_W = 12;
+// Mission and inbox rows share one grid: fold mark, title, subtasks, unread dot, "N need you".
+// An empty cell keeps its width so nothing after it moves. The issue key is only a link (↗).
+const TITLE_W = 58, SUBS_W = 6, NEED_W = 12;
 // Full grid width: subtask rows pad to it so their "↗" lines up with the missions'.
-const ROW_W = 2 + TITLE_W + 1 + KEY_W + 1 + SUBS_W + 3 + NEED_W;
-const cells = (key, subs, dot, need) => ` ${pad(key, KEY_W)} ${pad(subs, SUBS_W)} ${dot || " "} ${pad(need, NEED_W)}`;
+const ROW_W = 2 + TITLE_W + 1 + SUBS_W + 3 + NEED_W;
+const cells = (subs, dot, need) => ` ${pad(subs, SUBS_W)} ${dot || " "} ${pad(need, NEED_W)}`;
+// Fold groups under a mission, keyed like subtasks: the Subtasks block and its earlier done ones.
+const SUBTASKS = "\u0001subtasks";
 
 // ---------------------------------------------------------------- order & filter
 // Missions: their hand-set `order` (lower = higher up), then creation date. Inbox: file order.
@@ -94,8 +97,9 @@ const showTitle = (it) => {
 const sessionMatches = (s, f) => !f || (f.kind === "needs" ? ATTN.includes(s.status) : f.kind === "text" ? String(s.title || "").toLowerCase().includes(String(f.value).toLowerCase()) : false);
 
 // ---------------------------------------------------------------- render
-// open: Map missionId -> bool; subOpen: Map subKey -> bool. Missing entries use defaultFold:
-// 0 all folded, 1 missions open, 2 missions and subtasks open (Shift+TAB cycles it).
+// open: Map missionId -> bool; subOpen: Map subKey -> bool. Missing entries use defaultFold
+// (Alt+1..4, Shift+TAB cycles): 0 all folded; 1 missions open with Sessions, Subtasks folded;
+// 2 Subtasks open (open ones, last 3 done, "N earlier done" folded); 3 earlier done open too.
 function render(snap, {
   now = Date.now(), open = new Map(), subOpen = new Map(), defaultFold = 0,
   showDone = false, showOthers = false, showArchived = false, filter = null,
@@ -108,10 +112,12 @@ function render(snap, {
   const sessionsById = new Map(snap.sessions.map((s) => [s.id, s]));
   const isOpen = (id) => (open.has(id) ? open.get(id) : defaultFold >= 1);
   const isSubOpen = (k) => (subOpen.has(k) ? subOpen.get(k) : defaultFold >= 2);
+  const groupOpen = (id, g, level) => { const k = subKey(id, g); return subOpen.has(k) ? subOpen.get(k) : defaultFold >= level; };
 
   const view = filter ? `filter: ${filterLabel(filter)}` : "";
   const upd = pending ? `↻ ${pending > 0 ? `${pending} new` : "changes"} · g to show` : "";
-  push(`Agentic Work${view ? "   " + view : ""}${upd ? "   " + upd : ""}`.padEnd(78) + "C-c menu", upd ? { kind: "header", pendingCol: `Agentic Work${view ? "   " + view : ""}   `.length } : null);
+  const TITLE = "Getting Things Done";
+  push(`${TITLE}${view ? "   " + view : ""}${upd ? "   " + upd : ""}`.padEnd(ROW_W - 8) + "C-c menu", upd ? { kind: "header", pendingCol: `${TITLE}${view ? "   " + view : ""}   `.length } : null);
   push("");
 
 
@@ -122,13 +128,13 @@ function render(snap, {
   ].filter((it) => itemMatches(it, filter));
   const order = (group) => group.sort(byOrder);
 
-  const sessLine = (x, indent, width, ref) => push(`${indent}${pad(x.archived ? "archived" : word(x.status), 8)} ${pad(x.title || x.id, width)} ${x.provider}${x.lastActivity ? ` · ${ago(x.lastActivity, now)}` : ""}`, ref);
+  const sessLine = (x, indent, width, ref, mark = "") => push(`${indent}${mark}${pad(x.archived ? "archived" : word(x.status), 8)} ${pad(x.title || x.id, width)} ${x.provider}${x.lastActivity ? ` · ${ago(x.lastActivity, now)}` : ""}`, ref);
 
   const item = (it, ind, section) => {
     const closed = CLOSED.includes(it.state);
     const label = section === "closed" ? `${pad(it.state, 5)} ` : "";
     if (it.kind === "inbox") {
-      push(...withLinks(`${ind}- ${label}${pad(showTitle(it), TITLE_W - label.length)}${cells((it.jira || []).join(","), "", "", "")}`, { kind: "inbox", key: it.key, head: true, dim: closed, section }, (it.jira || []).map((key) => ({ kind: "jira", key }))));
+      push(...withLinks(`${ind}- ${label}${pad(showTitle(it), TITLE_W - label.length)}${cells("", "", "")}`, { kind: "inbox", key: it.key, head: true, dim: closed, section }, (it.jira || []).map((key) => ({ kind: "jira", key }))));
       return;
     }
     const subs = it.subtasks.total ? `${it.subtasks.done}/${it.subtasks.total}` : "";
@@ -137,45 +143,49 @@ function render(snap, {
     const dot = it.sessions.some((x) => !x.archived && x.status === "unread") ? "●" : "";
     const list = it.subtaskList || [];
     const known = new Set(list.map((t) => t.text));
-    const ss = [...it.sessions].sort(sessionSort);
+    // Sessions keep the order in the mission file: you set it with Shift+Up/Down, and "o" opens the first.
+    const ss = [...it.sessions];
     // A session linked to a subtask that no longer exists (renamed/removed) shows at mission level.
     const missionSessions = ss.filter((x) => !x.subtask || !known.has(x.subtask));
     const hasChildren = list.length || ss.length;
     const opened = hasChildren && isOpen(it.id);
     const ref = { kind: "mission", id: it.id };
-    push(...withLinks(`${ind}${!hasChildren ? " " : opened ? "▾" : "▸"} ${label}${pad(showTitle(it), TITLE_W - label.length)}${cells((it.jira || []).join(","), subs, dot, need)}`, { ...ref, head: true, dim: closed, section }, it.links));
+    push(...withLinks(`${ind}${!hasChildren ? " " : opened ? "▾" : "▸"} ${label}${pad(showTitle(it), TITLE_W - label.length)}${cells(subs, dot, need)}`, { ...ref, head: true, dim: closed, section }, it.links));
     // Why it is blocked, always visible (the reason given when it moved to BLOCKED).
     // One line, cut to the row grid: a hint of what blocks it; the mission file has the full reason.
-    if (it.state === "BLOCKED" && it.blockedBy) push(pad(`${ind}    blocked by: ${String(it.blockedBy.text).replace(/\s+/g, " ")}`, ROW_W).trimEnd(), { ...ref, blocked: true });
+    if (it.state === "BLOCKED" && it.blockedBy) push(pad(`${ind}    blocked by: ${String(it.blockedBy.text).replace(/\s+/g, " ")}`, 2 + TITLE_W).trimEnd(), { ...ref, blocked: true });
     // FOLLOWING is delegated: someone else moves it. Show what we are waiting on, the same way.
-    if (it.state === "FOLLOWING" && it.waitingOn) push(pad(`${ind}    waiting on: ${String(it.waitingOn.text).replace(/\s+/g, " ")}`, ROW_W).trimEnd(), { ...ref, waiting: true, dim: true });
+    if (it.state === "FOLLOWING" && it.waitingOn) push(pad(`${ind}    waiting on: ${String(it.waitingOn.text).replace(/\s+/g, " ")}`, 2 + TITLE_W).trimEnd(), { ...ref, waiting: true, dim: true });
     if (!opened) return;
     if (missionSessions.length) {
       push(`${ind}    Sessions`, { ...ref, group: "sessions" });
-      missionSessions.forEach((x) => sessLine(x, `${ind}      `, 44, { kind: "session", id: x.id, provider: x.provider, parent: it.id }));
+      missionSessions.forEach((x) => sessLine(x, `${ind}      `, 40, { kind: "session", id: x.id, provider: x.provider, parent: it.id }));
     }
     if (list.length) {
-      push(`${ind}    Subtasks`, { ...ref, group: "subtasks" });
+      const subsOpen = groupOpen(it.id, SUBTASKS, 2);
+      push(`${ind}    ${subsOpen ? "▾" : "▸"} Subtasks ${subs}`, { ...ref, group: SUBTASKS });
       // Open subtasks first, then the last DONE_SHOWN done ones; earlier done ones fold
       // behind one line at the bottom, and open below it.
       const doneIdx = list.map((t, i) => (t.done ? i : -1)).filter((i) => i >= 0);
       const cut = Math.max(0, doneIdx.length - DONE_SHOWN);
       const earlier = doneIdx.slice(0, cut);
-      const showEarlier = earlier.length > 0 && subOpen.get(subKey(it.id, MORE_DONE)) === true;
+      const showEarlier = earlier.length > 0 && groupOpen(it.id, MORE_DONE, 3);
       const subRow = (i) => {
         const t = list[i];
         const mine = ss.filter((x) => x.subtask === t.text);
         const k = subKey(it.id, t.text);
         const so = mine.length && isSubOpen(k);
         const hint = mine.length && !so ? `  · ${mine.length} session${mine.length > 1 ? "s" : ""}` : "";
-        push(...withLinks(`${ind}    ${!mine.length ? " " : so ? "▾" : "▸"} [${t.done ? "x" : " "}] ${t.text}${hint}`.padEnd(ROW_W), { ...ref, sub: i, subText: t.text, subDone: t.done, dim: t.done, subSessions: mine.length }, t.links));
-        if (so) mine.forEach((x) => sessLine(x, `${ind}          `, 40, { kind: "session", id: x.id, provider: x.provider, parent: it.id, parentSub: t.text }));
+        push(...withLinks(`${ind}      ${!mine.length ? " " : so ? "▾" : "▸"} [${t.done ? "x" : " "}] ${t.text}${hint}`.padEnd(ROW_W), { ...ref, sub: i, subText: t.text, subDone: t.done, dim: t.done, subSessions: mine.length }, t.links));
+        if (so) mine.forEach((x) => sessLine(x, `${ind}            `, 40, { kind: "session", id: x.id, provider: x.provider, parent: it.id, parentSub: t.text }));
       };
-      list.forEach((t, i) => { if (!t.done) subRow(i); });
-      doneIdx.slice(cut).forEach(subRow);
-      if (earlier.length) {
-        push(`${ind}    ${showEarlier ? "▾" : "▸"} ${earlier.length} earlier done`, { ...ref, group: MORE_DONE, dim: true });
-        if (showEarlier) earlier.forEach(subRow);
+      if (subsOpen) {
+        list.forEach((t, i) => { if (!t.done) subRow(i); });
+        doneIdx.slice(cut).forEach(subRow);
+        if (earlier.length) {
+          push(`${ind}      ${showEarlier ? "▾" : "▸"} ${earlier.length} earlier done`, { ...ref, group: MORE_DONE, dim: true });
+          if (showEarlier) earlier.forEach(subRow);
+        }
       }
     }
     push("");
@@ -286,7 +296,7 @@ const nextHeading = (refs, i, dir) => {
 const sameRef = (a, b) => !!a && !!b && a.kind === b.kind && (a.id ?? a.key ?? a.which) === (b.id ?? b.key ?? b.which)
   && a.subText === b.subText && a.group === b.group && a.parent === b.parent && a.parentSub === b.parentSub && !!a.head === !!b.head && !!a.queue === !!b.queue;
 
-const HELP = `# Agentic Work — keys
+const HELP = `# Getting Things Done — keys
 
 ## Ctrl+C menu (anywhere except the terminal)
 
@@ -313,9 +323,10 @@ Press \`Ctrl+C\`, then a key. If you pause, a menu shows what each key does.
 | Key | Action |
 |---|---|
 | ↑ / ↓ | Move line by line |
-| TAB | Open / close the mission, subtask, "N earlier done" line or section under the cursor |
-| Shift+TAB | Cycle everything: folded → missions open → missions and subtasks open |
-| Alt+1 / Alt+2 / Alt+3 | Fold everything to that level: missions only / missions open / all open |
+| TAB | Open / close the mission, Subtasks line, subtask, "N earlier done" line or section under the cursor |
+| Shift+TAB | Cycle the four fold levels below |
+| Alt+1 / 2 / 3 / 4 | Fold everything to a level: missions only / missions open with Sessions (Subtasks folded) / Subtasks open (open ones, last 3 done) / earlier done open too |
+| o | Open the mission's first session in its own app (on a session line: that session); clears its dot |
 | RET | Open mission file; open a session in its own app (Codex, Claude desktop, Copilot chat); toggles a section line |
 | i | Session details |
 | g | Show updates waiting (↻ in the header) and refresh |
@@ -323,9 +334,9 @@ Press \`Ctrl+C\`, then a key. If you pause, a menu shows what each key does.
 | N | New mission |
 | P | Promote inbox item to a mission |
 | X | Delete mission (moved to .trash/, restorable) or inbox item |
-| t | Set state (fast keys: i n p f b l s d w) |
+| t | Set state (fast keys: i p f b l s d w) |
 | Shift+← / Shift+→ | Previous / next state |
-| Shift+↑ / Shift+↓ (or Alt+↑ / Alt+↓) | Move the mission or inbox item up / down in its section |
+| Shift+↑ / Shift+↓ (or Alt+↑ / Alt+↓) | Move what is under the cursor: a mission or inbox item in its section, a session in its mission or subtask, an open subtask among the open ones |
 | p | Add a progress line |
 | s | Add a subtask |
 | a | Mark a session as read (clears its dot or its answer) |
@@ -336,6 +347,7 @@ Press \`Ctrl+C\`, then a key. If you pause, a menu shows what each key does.
 | D / U / Z | Show / hide DONE and WONT / other sessions / archived sessions |
 | b | Board view |
 
+o opens a mission's first session: put the one you follow on top with Shift+↑. Sweep the list top to bottom and press o where you see a ●.
 Order is priority: the top of each section matters most. Move items with Shift+↑ / Shift+↓.
 Links: a line ending in \`↗ N\` has N links (PRs, Jira issues, Teams messages, notes). Hover it to see them, or press \`Ctrl+C o\`. Agents add them with \`aw ref <mission> <url> [--subtask "<text>"]\`; Jira keys in the text link through the \`agenticWork.jiraUrl\` setting.
 NEEDS YOU only lists sessions stopped on you: approve (a permission is waiting) and answer (the agent asked you something, with a question tool or in plain text). It follows the order of the missions below; sessions without a mission come last. Sessions of one mission share a line (TAB opens it, a marks them all as read); after 5 lines the rest wait behind "N more". While you look at the outline, new lines never push it around: the header shows "↻ N new · g to show".
@@ -345,4 +357,4 @@ Session status: approve · answer (need you, coloured) · ● unread · running 
 Agents link a session to a subtask with \`aw link <mission> --subtask "<text>"\`.
 `;
 
-module.exports = { render, showTitle, sameRef, parentIndex, nextHeading, isHeading, subKey, MORE_DONE, HELP, SECTION_ORDER, STATUS_LABEL, STATUS_WORD, ATTN, filterLabel };
+module.exports = { render, showTitle, sameRef, parentIndex, nextHeading, isHeading, subKey, MORE_DONE, SUBTASKS, HELP, SECTION_ORDER, STATUS_LABEL, STATUS_WORD, ATTN, filterLabel };

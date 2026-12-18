@@ -188,6 +188,11 @@
         "command": "agenticWork.foldToLevel",
         "title": "Fold the outline to a level",
         "category": "Agentic Work"
+      },
+      {
+        "command": "agenticWork.openMain",
+        "title": "Open the mission's first session",
+        "category": "Agentic Work"
       }
     ],
     "languages": [
@@ -481,6 +486,19 @@
         "args": {
           "level": 3
         },
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "alt+4",
+        "command": "agenticWork.foldToLevel",
+        "args": {
+          "level": 4
+        },
+        "when": "editorTextFocus && editorLangId == agentic-outline"
+      },
+      {
+        "key": "o",
+        "command": "agenticWork.openMain",
         "when": "editorTextFocus && editorLangId == agentic-outline"
       }
     ],

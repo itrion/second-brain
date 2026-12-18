@@ -31,6 +31,7 @@ function snap() {
   };
 }
 const lineOf = (r, pred) => r.refs.findIndex((x) => x && pred(x));
+const SUBS_OPEN = [o.subKey("aws", o.SUBTASKS), true];
 
 test("outline: no priority; titles line up; unread dot; folded by default", () => {
   const r = o.render(snap(), { now });
@@ -52,23 +53,28 @@ test("outline: no priority; titles line up; unread dot; folded by default", () =
 
 test("outline: an open mission shows Sessions before Subtasks; a subtask's session sits under it", () => {
   const k = o.subKey("aws", "Chat panel");
+  // Opening a mission shows Sessions; Subtasks stays folded on one line with its counter.
   let r = o.render(snap(), { now, open: new Map([["aws", true]]) });
-  const lines = r.text.split("\n");
+  let lines = r.text.split("\n");
   const sess = lines.findIndex((l) => /^ {4}Sessions$/.test(l));
-  const subs = lines.findIndex((l) => /^ {4}Subtasks$/.test(l));
+  const subs = lines.findIndex((l) => /^ {4}▸ Subtasks 1\/2$/.test(l));
   assert.ok(sess > 0 && subs > sess, "Sessions before Subtasks");
+  assert.equal(lineOf(r, (x) => x.subText === "Chat panel"), -1, "Subtasks folded by default");
   assert.match(lines[sess + 1], /^ {6}answer +Review install script/);
+  assert.ok(!r.text.includes("main  "), "no main marker: order decides");
   assert.ok(!lines.slice(sess, subs).some((l) => l.includes("Outline folding")), "subtask session is not at mission level");
-  assert.match(lines[lineOf(r, (x) => x.subText === "Chat panel")], /^ {4}▸ \[ \] Chat panel {2}· 1 session +↗ 1$/);
-  r = o.render(snap(), { now, open: new Map([["aws", true]]), subOpen: new Map([[k, true]]) });
+  r = o.render(snap(), { now, open: new Map([["aws", true]]), subOpen: new Map([SUBS_OPEN]) });
+  lines = r.text.split("\n");
+  assert.match(lines[lineOf(r, (x) => x.subText === "Chat panel")], /^ {6}▸ \[ \] Chat panel {2}· 1 session +↗ 1$/);
+  r = o.render(snap(), { now, open: new Map([["aws", true]]), subOpen: new Map([SUBS_OPEN, [k, true]]) });
   const i = lineOf(r, (x) => x.parentSub === "Chat panel");
-  assert.match(r.text.split("\n")[i], /^ {10}running +Outline folding/);
+  assert.match(r.text.split("\n")[i], /^ {12}running +Outline folding/);
   // A blank line closes an open mission, so the next one never looks nested.
   assert.equal(r.text.split("\n")[lineOf(r, (x) => x.head && x.id === "pay") - 1], "");
 });
 
 test("outline: Ctrl+C n/p/u targets — headings, parents, DONE missions", () => {
-  const r = o.render(snap(), { now, open: new Map([["aws", true], ["old", true]]), subOpen: new Map([[o.subKey("aws", "Chat panel"), true]]), showDone: true });
+  const r = o.render(snap(), { now, open: new Map([["aws", true], ["old", true]]), subOpen: new Map([SUBS_OPEN, [o.subKey("aws", "Chat panel"), true]]), showDone: true });
   const subSess = lineOf(r, (x) => x.parentSub === "Chat panel");
   const sub = lineOf(r, (x) => x.subText === "Chat panel");
   const aws = lineOf(r, (x) => x.head && x.id === "aws");
@@ -113,7 +119,7 @@ test("outline: a BLOCKED mission shows why under its title, even folded", () => 
 });
 
 test("outline: a line with links ends in a quiet ↗ N marker that knows its links", () => {
-  const r = o.render(snap(), { now, open: new Map([["aws", true]]) });
+  const r = o.render(snap(), { now, open: new Map([["aws", true]]), subOpen: new Map([SUBS_OPEN]) });
   const head = lineOf(r, (x) => x.head && x.id === "aws");
   const sub = lineOf(r, (x) => x.subText === "Chat panel");
   const lines = r.text.split("\n");
@@ -173,7 +179,7 @@ test("subtasks: open ones and the last 3 done show; earlier done fold behind one
   const m = s.missions[0];
   m.subtaskList = [1, 2, 3, 4, 5].map((n) => ({ text: `done ${n}`, done: true })).concat([{ text: "todo A", done: false }]);
   m.subtasks = { done: 5, total: 6 };
-  const opts = { open: new Map([[m.id, true]]), subOpen: new Map(), defaultFold: 1, now };
+  const opts = { open: new Map([[m.id, true]]), subOpen: new Map(), defaultFold: 2, now };
   const text = o.render(s, opts).text;
   assert.match(text, /▸ 2 earlier done/);
   assert.doesNotMatch(text, /done 1\b|done 2\b/);
@@ -196,4 +202,38 @@ test("outline: a FOLLOWING mission shows what it waits on under its title", () =
   const head = lineOf(r, (x) => x.head && x.id === "pay");
   assert.equal(r.text.split("\n")[head + 1], "    waiting on: PR review from platform");
   assert.equal(o.parentIndex(r.refs, head + 1), head);
+});
+
+test("fold levels: 1 missions, 2 Sessions only, 3 Subtasks with earlier done folded, 4 all", () => {
+  const s = snap();
+  const m = s.missions[0];
+  m.subtaskList = [1, 2, 3, 4, 5].map((n) => ({ text: `done ${n}`, done: true })).concat([{ text: "todo A", done: false }]);
+  m.subtasks = { done: 5, total: 6 };
+  const at = (lvl) => o.render(s, { now, defaultFold: lvl - 1 }).text;
+  assert.doesNotMatch(at(1), /Sessions/);
+  assert.match(at(2), /Sessions/);
+  assert.match(at(2), /▸ Subtasks 5\/6/);
+  assert.doesNotMatch(at(2), /todo A/);
+  assert.match(at(3), /▾ Subtasks 5\/6/);
+  assert.match(at(3), /todo A/);
+  assert.match(at(3), /▸ 2 earlier done/);
+  assert.doesNotMatch(at(3), /done 1\b/);
+  assert.match(at(4), /▾ 2 earlier done/);
+  assert.match(at(4), /done 1\b/);
+});
+
+test("why-lines stop before the subtask counter column", () => {
+  const s = snap();
+  Object.assign(s.missions[1], { state: "FOLLOWING", waitingOn: { text: "x".repeat(200), actor: "human", at: "x" } });
+  const r = o.render(s, { now });
+  const head = lineOf(r, (x) => x.head && x.id === "pay");
+  assert.ok(r.text.split("\n")[head + 1].length <= 60);
+});
+
+test("sessions keep the mission's own order, not a status sort", () => {
+  const sn = snap();
+  sn.missions[0].sessions = [S("a", "idle", "Second in line"), S("b", "needs-input", "Asks something")];
+  const r = o.render(sn, { now, open: new Map([["aws", true]]) });
+  const a = lineOf(r, (x) => x.kind === "session" && x.id === "a"), b = lineOf(r, (x) => x.kind === "session" && x.id === "b");
+  assert.ok(a > 0 && b > a, "first linked stays first even if the second needs you");
 });

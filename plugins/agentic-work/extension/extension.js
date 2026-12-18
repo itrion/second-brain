@@ -6,7 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
-const { render, sameRef, parentIndex, nextHeading, subKey, MORE_DONE, HELP, SECTION_ORDER, STATUS_WORD, STATUS_LABEL, ATTN } = require("./outline");
+const { render, sameRef, parentIndex, nextHeading, subKey, MORE_DONE, SUBTASKS, HELP, SECTION_ORDER, STATUS_WORD, STATUS_LABEL, ATTN } = require("./outline");
 const board = require("./board");
 
 const SCHEME = "agentic-work";
@@ -427,9 +427,10 @@ const commands = {
       openMissions.set(r.id, !isOpen);
       return rerender(r);
     }
-    if (r.kind === "mission" && r.group === MORE_DONE) {
-      const k = subKey(r.id, MORE_DONE);
-      openSubs.set(k, !openSubs.get(k));
+    // The Subtasks line and the "N earlier done" line: their default comes from the fold level.
+    if (r.kind === "mission" && (r.group === SUBTASKS || r.group === MORE_DONE)) {
+      const k = subKey(r.id, r.group);
+      openSubs.set(k, !(openSubs.has(k) ? openSubs.get(k) : defaultFold >= (r.group === SUBTASKS ? 2 : 3)));
       return rerender(r);
     }
     if (r.kind === "mission" && r.subText !== undefined) {
@@ -446,16 +447,18 @@ const commands = {
     if (id) { openMissions.set(id, false); return rerender({ kind: "mission", id, head: true }); }
     if (r.under) return toggleSection(r.under);
   },
-  // Shift+TAB: everything folded -> missions open -> missions and subtasks open.
-  cycleFoldAll() { return commands.foldToLevel((defaultFold + 1) % 3 + 1); },
-  // Alt+1 / Alt+2 / Alt+3: fold everything to that indent level (missions / their children / all).
+  // Shift+TAB cycles the four levels below.
+  cycleFoldAll() { return commands.foldToLevel((defaultFold + 1) % 4 + 1); },
+  // Alt+1 missions only / Alt+2 missions open with Sessions, Subtasks folded / Alt+3 Subtasks
+  // open (open ones, last 3 done, earlier done folded) / Alt+4 earlier done open too.
   foldToLevel(level) {
-    defaultFold = Math.max(0, Math.min(2, (Number(level?.level ?? level) || 1) - 1));
+    defaultFold = Math.max(0, Math.min(3, (Number(level?.level ?? level) || 1) - 1));
     openMissions.clear();
     openSubs.clear();
     const r = currentRef();
     if (defaultFold === 0 && r && !r.head && (r.parent || r.kind === "mission")) return rerender({ kind: "mission", id: r.parent || r.id, head: true });
-    if (defaultFold === 1 && r?.parentSub) return rerender({ kind: "mission", id: r.parent, subText: r.parentSub });
+    if (defaultFold === 1 && (r?.subText !== undefined || r?.group === MORE_DONE)) return rerender({ kind: "mission", id: r.id, group: SUBTASKS });
+    if (defaultFold === 1 && r?.parentSub) return rerender({ kind: "mission", id: r.parent, group: SUBTASKS });
     rerender();
   },
 
@@ -492,6 +495,24 @@ const commands = {
   },
   board: () => board.open(snap),
 
+  // o: open the mission's first session in its own app (on a session line, that session).
+  // The order is yours (Shift+Up/Down), so the top session is the one you sweep to.
+  // Clears its dot: opening it is reading it. Approve / answer stay until really answered.
+  async openMain() {
+    const r = currentRef();
+    if (!r) return;
+    let target = r.kind === "session" ? r : null;
+    if (!target) {
+      const id = r.kind === "mission" ? r.id : r.parent;
+      const m = snap?.missions.find((x) => x.id === id);
+      const s = m && (m.sessions.find((x) => !x.archived) || m.sessions[0]);
+      if (!s) { vscode.window.setStatusBarMessage("Agentic Work: no session linked to this mission yet (l links one)", 3000); return; }
+      target = { kind: "session", id: s.id, provider: s.provider };
+    }
+    await openInApp(target);
+    const s = snap?.sessions.find((x) => x.id === target.id);
+    if (s?.status === "unread") await call("work/ackSession", { provider: s.provider, id: s.id });
+  },
   async open(ref) {
     const r = ref && ref.kind ? ref : currentRef();
     if (!r) return;
@@ -593,11 +614,34 @@ const commands = {
   stateNext: () => commands.cycleState(1),
   statePrev: () => commands.cycleState(-1),
 
-  // Shift+↑ / Shift+↓: move the mission or inbox item up / down inside its section. The order is
-  // the priority (top = most important); the cursor stays on the item.
+  // Shift+↑ / Shift+↓: move whatever is under the cursor up / down among its siblings, and the
+  // cursor goes with it. Missions and inbox items move inside their section (top = most
+  // important); a session moves inside its mission or subtask (the first one is what "o" opens);
+  // an open subtask moves among the open subtasks.
   async move(dir) {
-    const r = need(["mission", "inbox"]);
+    const r = need(["mission", "inbox", "session"]);
     if (!r) return;
+    if (r.kind === "session") {
+      const m = r.parent && snap?.missions.find((x) => x.id === r.parent);
+      if (!m) { vscode.window.setStatusBarMessage("Agentic Work: only sessions under a mission can be moved", 2500); return; }
+      const known = new Set((m.subtaskList || []).map((t) => t.text));
+      const group = r.parentSub ? m.sessions.filter((x) => x.subtask === r.parentSub) : m.sessions.filter((x) => !x.subtask || !known.has(x.subtask));
+      const i = group.findIndex((x) => x.id === r.id), other = group[i + dir];
+      if (i < 0 || !other) return;
+      pinFocus(r);
+      return call("work/swapSessions", { mission: m.id, id: r.id, other: other.id });
+    }
+    if (r.kind === "mission" && typeof r.sub === "number") {
+      const m = snap?.missions.find((x) => x.id === r.id);
+      const list = m?.subtaskList || [];
+      if (!list[r.sub] || list[r.sub].done) { vscode.window.setStatusBarMessage("Agentic Work: done subtasks keep their order; move an open one", 2500); return; }
+      const open = list.map((t, i) => (t.done ? -1 : i)).filter((i) => i >= 0);
+      const k = open.indexOf(r.sub), other = open[k + dir];
+      if (other === undefined) return;
+      pinFocus(r);
+      return call("work/swapSubtasks", { mission: m.id, index: r.sub, other });
+    }
+    if (r.kind === "mission" && !r.head) return; // a Sessions / Subtasks / why line: nothing to move
     pinFocus({ kind: r.kind, id: r.id, key: r.key, head: true });
     await call("work/update", { target: target(r), op: { type: "move", dir } });
   },

@@ -302,7 +302,7 @@ function appendToSection(text, name, line) {
 /**
  * Compute edits for an operation on a mission.md text.
  * ops: setState, setPriority, setTitle, appendProgress, addSubtask, checkSubtask,
- *      linkSession, unlinkSession, ackSession
+ *      linkSession, unlinkSession, swapSessions, swapSubtasks, ackSession
  */
 const checkUrl = (u) => {
   const s = String(u || "").trim();
@@ -394,6 +394,37 @@ export function missionEdits(text, op, { actor = "human", now } = {}) {
       })];
     case "unlinkSession":
       return [frontmatterEdit(text, (d) => { d.sessions = (d.sessions || []).filter((s) => s.id !== op.sessionId); })];
+    // Order is meaning: the first session is the one "o" opens. Shift+Up/Down swaps two neighbours.
+    case "swapSessions":
+      return [frontmatterEdit(text, (d) => {
+        const list = d.sessions || [];
+        const i = list.findIndex((s) => s.id === op.sessionId), j = list.findIndex((s) => s.id === op.otherId);
+        if (i < 0 || j < 0) throw new Error(`session not linked to this mission: ${i < 0 ? op.sessionId : op.otherId}`);
+        [list[i], list[j]] = [list[j], list[i]];
+        for (const s of list) delete s.main; // the old "main" mark is gone: order decides
+      })];
+    // Swap two subtasks (each with its indented lines) by their index in the Subtasks section.
+    case "swapSubtasks": {
+      const lines = text.split("\n");
+      const blocks = [];
+      let section = null, cur = null;
+      lines.forEach((line, n) => {
+        const h = /^##\s+(.*)$/.exec(line);
+        if (h) { section = h[1].trim().toLowerCase(); cur = null; return; }
+        if (section !== "subtasks") return;
+        if (/^\s*- \[( |x|X)\] /.test(line)) { cur = { start: n, end: n + 1 }; blocks.push(cur); return; }
+        if (cur && /^\s+\S/.test(line)) { cur.end = n + 1; return; }
+        cur = null;
+      });
+      const [a, b] = [op.index, op.otherIndex].sort((x, y) => x - y).map((k) => blocks[k]);
+      if (!a || !b || a === b) throw new Error(`subtask not found: ${op.index}/${op.otherIndex}`);
+      const offset = (n) => lines.slice(0, n).reduce((o, l) => o + l.length + 1, 0);
+      const seg = (blk) => lines.slice(blk.start, blk.end).join("\n");
+      const start = offset(a.start), end = offset(b.end) - 1;
+      const middle = lines.slice(a.end, b.start);
+      const newText = [seg(b), ...middle, seg(a)].join("\n");
+      return [{ start, end, newText }];
+    }
     case "ackSession":
       return [frontmatterEdit(text, (d) => {
         for (const s of d.sessions || []) if (s.id === op.sessionId) s.ack = new Date(now || Date.now()).toISOString().slice(0, 19);

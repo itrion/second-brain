@@ -5,8 +5,9 @@
     { "match": "^(NEEDS YOU) \\(\\d+\\)", "name": "markup.heading.agentic keyword.control" },
     { "match": "^(INPROGRESS|FOLLOWING|BLOCKED|INBOX|LATER|SOME_DAY|LINK SUGGESTIONS)\\b.*$", "name": "markup.heading.agentic entity.name.section" },
     { "match": "^[▸▾] (DONE / WONT|\\d+ other sessions?|\\d+ archived)\\b.*$", "name": "comment.line.section.agentic" },
-    { "match": "^\\s+(Sessions|Subtasks)$", "name": "entity.name.tag.group.agentic" },
-    { "match": "^Agentic Work.*$", "name": "markup.heading.agentic" },
+    { "match": "^\\s+(?:[▸▾] )?(?:Sessions|Subtasks)\\b.*$", "name": "entity.name.tag.group.agentic" },
+    { "match": "(?<=^      )main\\b", "name": "entity.name.tag.group.agentic" },
+    { "match": "^Getting Things Done.*$", "name": "markup.heading.agentic" },
     { "match": "\\b[A-Z][A-Z0-9]{1,9}-\\d{1,7}\\b", "name": "comment.other.issue-key.agentic" },
     { "match": "^\\s*[▸▾]", "name": "comment.fold.agentic" }
   ]

@@ -127,6 +127,8 @@ const server = net.createServer((sock) => {
   });
   conn.onRequest("work/resolveSession", (p) => store.sessions.resolve(p.provider, p.id));
   conn.onRequest("work/linkSession", (p) => store.linkSession(p.mission, p.provider, p.id, who(p), p.subtask));
+  conn.onRequest("work/swapSessions", (p) => store.updateMission(p.mission, { type: "swapSessions", sessionId: p.id, otherId: p.other }, who(p)));
+  conn.onRequest("work/swapSubtasks", (p) => store.updateMission(p.mission, { type: "swapSubtasks", index: p.index, otherIndex: p.other }, who(p)));
   conn.onRequest("work/unlinkSession", (p) => store.updateMission(p.mission, { type: "unlinkSession", sessionId: p.id }, who(p)));
   conn.onRequest("work/getMission", (p) => {
     const m = store.findMission(p.mission);

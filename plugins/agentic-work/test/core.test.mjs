@@ -141,3 +141,26 @@ test("links: per subtask (its line and indented lines), mission description and 
   assert.equal(m.subtasks.length, 2, "indented link lines are not subtasks");
   assert.match(t, /- \[ \] #3021 suite repair\n {2}- https:\/\/github\.com\/o\/web-app\/pull\/3021\n {2}- \[hand-off\]\(pr-3021-handoff\.md\)\n- \[ \] #3017/);
 });
+
+test("swapSessions swaps two linked sessions and drops any old main mark", () => {
+  const t = newMissionText({ title: "M", created: "2026-12-18" });
+  let x = run(t, { type: "linkSession", session: { provider: "codex", id: "s1", title: "one" } });
+  x = run(x, { type: "linkSession", session: { provider: "codex", id: "s2", title: "two" } });
+  x = x.replace("id: s1", "id: s1\n    main: true");
+  x = run(x, { type: "swapSessions", sessionId: "s2", otherId: "s1" });
+  assert.deepEqual(parseMission(x, "m").sessions.map((s) => s.id), ["s2", "s1"]);
+  assert.ok(!/main:/.test(x));
+  assert.throws(() => run(x, { type: "swapSessions", sessionId: "s2", otherId: "zz" }), /not linked/);
+});
+
+test("swapSubtasks swaps two subtasks with their indented lines, leaving the ones between", () => {
+  const t = newMissionText({ title: "M", created: "2026-12-18" });
+  let x = run(t, { type: "addSubtask", text: "A", url: "https://github.com/o/r/pull/1" });
+  x = run(x, { type: "addSubtask", text: "B" });
+  x = run(x, { type: "addSubtask", text: "C" });
+  x = run(x, { type: "swapSubtasks", index: 2, otherIndex: 0 });
+  const m = parseMission(x, "m");
+  assert.deepEqual(m.subtasks.map((s) => s.text), ["C", "B", "A"]);
+  assert.equal(m.subtasks[2].links.length, 1, "A keeps its link line");
+  assert.match(x, /## Progress/);
+});

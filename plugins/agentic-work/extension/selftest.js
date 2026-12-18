@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const readline = require("readline");
 const { spawn } = require("child_process");
+const { SUBTASKS } = require("./outline");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -115,7 +116,11 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     await commands.refresh(); // g: show whatever arrived while the outline was on screen
     await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.head);
     await commands.cycleFold();
-    const shown = await until(() => outline.document.getText().includes("[x] Add regression test"));
+    // Subtasks stay folded on their own line; TAB on it opens them.
+    const subsLine = await until(() => /^ {4}▸ Subtasks \d+\/\d+$/m.test(outline.document.getText()));
+    await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.group === SUBTASKS);
+    await commands.cycleFold();
+    const shown = !!subsLine && await until(() => outline.document.getText().includes("[x] Add regression test"));
     await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.subText === "Add regression test");
     await commands.toggleCheckbox();
     const unticked = await until(() => getSnap().missions.find((m) => m.id === mission.id).subtasks.done === 0);
@@ -130,6 +135,11 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     await call("work/linkSession", { mission: mission.id, provider: sess.provider, id: sess.id, subtask: "regression" });
     await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.head);
     await commands.cycleFold();
+    await until(() => getRefs().some((r) => r && r.id === mission.id && r.group === SUBTASKS));
+    if (!outline.document.getText().includes("Add regression test")) {
+      await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.group === SUBTASKS);
+      await commands.cycleFold();
+    }
     const hint = await until(() => outline.document.getText().includes("Add regression test  · 1 session"));
     await cursorOn((r) => r.subText === "Add regression test");
     await commands.cycleFold();
@@ -140,16 +150,28 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     commands.headingNext();
     const nextIsHeading = !!(getRefs()[curLine()]?.head || getRefs()[curLine()]?.kind === "toggle");
     step("subtaskSessionsAndNav", !!hint && !!under && toSub && nextIsHeading, { hint: !!hint, under: !!under, toSub, nextIsHeading });
-    // Alt+1/2/3: fold everything to a level.
+    // Alt+1/2/3/4: fold everything to a level (2 keeps Subtasks folded, 3 opens them).
     await vscode.commands.executeCommand("agenticWork.foldToLevel", { level: 3 });
     const l3 = await until(() => outline.document.getText().includes("Add regression test"));
     await vscode.commands.executeCommand("agenticWork.foldToLevel", { level: 1 });
-    const l1 = await until(() => !/^ {4}(Sessions|Subtasks)$/m.test(outline.document.getText()));
+    const l1 = await until(() => !/^ {4}(Sessions|[▸▾] Subtasks)/m.test(outline.document.getText()));
     await vscode.commands.executeCommand("agenticWork.foldToLevel", { level: 2 });
-    const l2 = await until(() => /^ {4}Subtasks$/m.test(outline.document.getText()));
-    step("foldToLevel", !!l3 && !!l1 && !!l2, { l3: !!l3, l1: !!l1, l2: !!l2 });
+    const l2 = await until(() => /^ {4}▸ Subtasks/m.test(outline.document.getText()) && !outline.document.getText().includes("Add regression test"));
+    await vscode.commands.executeCommand("agenticWork.foldToLevel", { level: 4 });
+    const l4 = await until(() => /^ {4}▾ Subtasks/m.test(outline.document.getText()));
+    step("foldToLevel", !!l3 && !!l1 && !!l2 && !!l4, { l3: !!l3, l1: !!l1, l2: !!l2, l4: !!l4 });
     await vscode.commands.executeCommand("agenticWork.foldToLevel", { level: 3 });
     await until(() => outline.document.getText().includes("Add regression test"));
+
+    // Shift+Up on an open subtask moves it above its open neighbour, and the cursor goes with it.
+    await tool("work_add_subtask", { mission: mission.id, text: "Write docs" });
+    await until(() => outline.document.getText().includes("[ ] Write docs"));
+    await cursorOn((r) => r.kind === "mission" && r.id === mission.id && r.subText === "Write docs");
+    await commands.moveUp();
+    const firstOpen = () => (getSnap().missions.find((m) => m.id === mission.id).subtaskList || []).find((t) => !t.done)?.text;
+    const subMoved = await until(() => firstOpen() === "Write docs");
+    const subFollowed = await until(() => getRefs()[curLine()]?.subText === "Write docs" && outline.document.lineAt(curLine()).text.includes("Write docs"));
+    step("moveSubtask", !!subMoved && !!subFollowed, { subMoved: !!subMoved, subFollowed: !!subFollowed });
 
     // 7d. Ctrl+C prefix: a quick second key runs without a menu; a pause shows the menu.
     await vscode.window.showTextDocument(outline.document, outline.viewColumn);
