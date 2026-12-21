@@ -125,6 +125,7 @@ export function serializeFrontmatter(data) {
 // only real URLs, Markdown links to files, and Jira keys; "#3021" alone is just text.
 const URL_RE = /https?:\/\/[^\s)\]>"'`]+/g;
 const FILE_LINK_RE = /\[([^\]]*)\]\((?!https?:)([^)\s]+)\)/g;
+const LABELLED_URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
 const NOT_JIRA = new Set(["UTF", "ISO", "SHA", "RFC", "TLS", "SSL", "HTTP", "HTTPS", "IPV", "CVE", "X"]);
 // Links are normalized so the same target counts once: a PR or issue drops its comment anchor,
 // /files and query (https://github.com/o/r/pull/1#discussion_r2 is PR o/r#1); a Jira link is its
@@ -142,6 +143,9 @@ export function classifyUrl(url) {
 }
 export function extractLinks(text) {
   const out = [];
+  // "[label](https://…)": the label says which one it is (agents add the main PRs this way).
+  for (const m of text.matchAll(LABELLED_URL_RE)) out.push({ ...classifyUrl(m[2]), label: m[1].trim() });
+  text = text.replace(LABELLED_URL_RE, " ");
   for (const m of text.matchAll(URL_RE)) out.push(classifyUrl(m[0]));
   for (const m of text.matchAll(FILE_LINK_RE)) out.push({ kind: "note", path: m[2], label: m[1] || m[2] });
   const plain = text.replace(URL_RE, " ").replace(FILE_LINK_RE, " ");
@@ -232,11 +236,14 @@ export function parseMission(text, id) {
   const { fm, body } = splitFrontmatter(text);
   const data = fm ? parseYamlSubset(fm) : {};
   const progress = [];
+  const missionText = [];
   let section = null;
   for (const line of body.split("\n")) {
     const h = /^##\s+(.*)$/.exec(line);
     if (h) { section = h[1].trim().toLowerCase(); continue; }
-    if (section === "progress" && /^- /.test(line)) progress.push(line.slice(2));
+    if (section === "subtasks") continue;
+    if (section === "progress") { if (/^- /.test(line)) progress.push(line.slice(2)); continue; }
+    missionText.push(line); // description and any other section: links show on the mission
   }
   const nodes = subtaskNodes(body);
   const subtasks = nodes.map((x) => {
@@ -245,10 +252,10 @@ export function parseMission(text, id) {
   });
   const title = data.title || (/^#\s+(.*)$/m.exec(body)?.[1]) || id;
   const jira = [].concat(data.jira || []).filter(Boolean);
-  // The mission line shows every link in the file (description, subtasks, progress), once each;
-  // a subtask line shows its own. Jira keys from the jira field come first. A key without a URL
-  // and the same key with one count once (the one with the URL wins).
-  const all = [...jira.map((key) => ({ kind: "jira", key })), ...extractLinks(body)];
+  // The mission line shows the jira field and the links in its description (agents attach the
+  // main PRs there, labelled); a subtask line shows its own. A key without a URL and the same key
+  // with one count once (the one with the URL wins).
+  const all = [...jira.map((key) => ({ kind: "jira", key })), ...extractLinks(missionText.join("\n"))];
   const withUrl = new Map(all.filter((l) => l.kind === "jira" && l.url).map((l) => [l.key, l]));
   const links = dedupeLinks(all.map((l) => (l.kind === "jira" && !l.url && withUrl.has(l.key) ? withUrl.get(l.key) : l)));
   return {

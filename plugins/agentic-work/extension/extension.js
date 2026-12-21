@@ -238,6 +238,11 @@ const iconFontType = vscode.window.createTextEditorDecorationType({
 // One icon per kind; a link we can't place gets the plain chain.
 const LINK_ICON = { pr: "git-pull-request", issue: "issue-opened", jira: "issues", teams: "comment-discussion", note: "note", github: "github", web: "link" };
 function resolveLink(l, missionId) {
+  const x = resolveKind(l, missionId);
+  // A labelled link ("[PR: export fix](url)") shows its label; what it is moves to the detail.
+  return l.label && l.kind !== "note" ? { ...x, label: l.label, detail: [x.label, x.detail].filter(Boolean).join(" · ") } : x;
+}
+function resolveKind(l, missionId) {
   const short = (repo) => (repo || "").split("/").pop();
   switch (l.kind) {
     case "pr": return { icon: LINK_ICON.pr, label: `PR ${l.number}`, detail: short(l.repo), url: l.url };
