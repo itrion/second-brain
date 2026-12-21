@@ -135,7 +135,8 @@ test("links: per subtask (its line and indented lines), mission description and 
   add({ type: "addLink", url: "https://teams.microsoft.com/l/message/19:abc" });
   assert.throws(() => missionEdits(t, { type: "addLink", url: "not a url" }));
   const m = parseMission(t, "a");
-  assert.deepEqual(m.links.map((l) => l.kind), ["jira", "teams"]);
+  // The mission shows every link in the file, once: its own and its subtasks'.
+  assert.deepEqual(m.links.map((l) => l.kind + ":" + (l.key || l.number || l.path || "")), ["jira:ABC-1", "teams:", "pr:3021", "note:pr-3021-handoff.md", "jira:ABC-22"]);
   assert.deepEqual(m.subtasks[0].links.map((l) => l.kind + ":" + (l.number || l.path)), ["pr:3021", "note:pr-3021-handoff.md"]);
   assert.deepEqual(m.subtasks[1].links, [{ kind: "jira", key: "ABC-22" }]);
   assert.equal(m.subtasks.length, 2, "indented link lines are not subtasks");
@@ -212,4 +213,16 @@ test("subtasks: a new sibling lands after the subtree; a link goes before the ch
   assert.match(t, / {2}- Sketch\n {2}- Mock\n {2}- DONE Review\n/);
   t = run(t, { type: "addLink", subtask: "Design", url: "https://example.com/doc" });
   assert.match(t, /- BLOCKED Design\n {2}- https:\/\/github.com\/o\/r\/pull\/9\n {2}- https:\/\/example.com\/doc\n {2}- Sketch\n/);
+});
+
+test("links: normalized and counted once across the whole mission file", () => {
+  const t = `---\nid: n\ntitle: N\nstate: INBOX\njira: ABC-7\n---\n\nSee https://github.com/O/R/pull/12.\n\n## Subtasks\n\n- Review\n  - https://github.com/o/r/pull/12#discussion_r99\n  - https://github.com/o/r/pull/12/files?w=1\n- CI\n  - https://github.com/o/r/actions/runs/5/job/6\n  - https://example.com/docs/\n\n## Progress\n\n- 2026-12-21 10:00 (human) opened https://jira.example.com/browse/ABC-7 and https://example.com/docs\n`;
+  const m = parseMission(t, "n");
+  assert.deepEqual(m.links.map((l) => [l.kind, l.url || l.key]), [
+    ["jira", "https://jira.example.com/browse/ABC-7"],
+    ["pr", "https://github.com/O/R/pull/12"],
+    ["github", "https://github.com/o/r/actions/runs/5/job/6"],
+    ["web", "https://example.com/docs"],
+  ]);
+  assert.equal(m.links[2].path, "actions/runs/5/job/6");
 });

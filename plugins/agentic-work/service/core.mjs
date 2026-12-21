@@ -126,13 +126,18 @@ export function serializeFrontmatter(data) {
 const URL_RE = /https?:\/\/[^\s)\]>"'`]+/g;
 const FILE_LINK_RE = /\[([^\]]*)\]\((?!https?:)([^)\s]+)\)/g;
 const NOT_JIRA = new Set(["UTF", "ISO", "SHA", "RFC", "TLS", "SSL", "HTTP", "HTTPS", "IPV", "CVE", "X"]);
+// Links are normalized so the same target counts once: a PR or issue drops its comment anchor,
+// /files and query (https://github.com/o/r/pull/1#discussion_r2 is PR o/r#1); a Jira link is its
+// key on its site; other URLs lose trailing punctuation and a trailing slash.
 export function classifyUrl(url) {
-  url = url.replace(/[.,;:]+$/, "");
+  url = url.replace(/[.,;:!?]+$/, "").replace(/(\/)+$/, "");
   let m;
-  if ((m = /^https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(url))) return { kind: "pr", url, repo: m[1], number: m[2] };
-  if ((m = /^https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)/.exec(url))) return { kind: "issue", url, repo: m[1], number: m[2] };
-  if ((m = /\/browse\/([A-Z][A-Z0-9]{1,9}-\d{1,7})\b/.exec(url))) return { kind: "jira", url, key: m[1] };
+  if ((m = /^https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(url))) return { kind: "pr", url: `https://github.com/${m[1]}/pull/${m[2]}`, repo: m[1], number: m[2] };
+  if ((m = /^https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)/.exec(url))) return { kind: "issue", url: `https://github.com/${m[1]}/issues/${m[2]}`, repo: m[1], number: m[2] };
+  if ((m = /^(https?:\/\/[^/]+)\/browse\/([A-Z][A-Z0-9]{1,9}-\d{1,7})\b/.exec(url))) return { kind: "jira", url: `${m[1]}/browse/${m[2]}`, key: m[2] };
   if (/^https?:\/\/teams\.microsoft\.com\//.test(url)) return { kind: "teams", url };
+  // Anything else on GitHub (a repo, a file, a CI run): the GitHub icon, labelled by its path.
+  if ((m = /^https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?:\/([^?#]*))?/.exec(url))) return { kind: "github", url, repo: m[1], path: (m[2] || "").replace(/\/+$/, "") };
   return { kind: "web", url, host: (/^https?:\/\/([^/]+)/.exec(url) || [])[1] || url };
 }
 export function extractLinks(text) {
@@ -146,7 +151,7 @@ export function extractLinks(text) {
 function dedupeLinks(list) {
   const seen = new Set();
   return list.filter((l) => {
-    const k = l.kind === "jira" ? `jira:${l.key}` : l.kind === "note" ? `note:${l.path}` : l.url;
+    const k = l.kind === "jira" ? `jira:${l.key}` : l.kind === "note" ? `note:${l.path}` : l.kind === "pr" || l.kind === "issue" ? `${l.kind}:${l.repo.toLowerCase()}#${l.number}` : String(l.url).replace(/^https?:\/\/([^/]+)/, (h) => h.toLowerCase());
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
@@ -227,14 +232,11 @@ export function parseMission(text, id) {
   const { fm, body } = splitFrontmatter(text);
   const data = fm ? parseYamlSubset(fm) : {};
   const progress = [];
-  const missionText = [];
   let section = null;
   for (const line of body.split("\n")) {
     const h = /^##\s+(.*)$/.exec(line);
     if (h) { section = h[1].trim().toLowerCase(); continue; }
-    if (section === "subtasks") continue;
-    if (section === "progress") { if (/^- /.test(line)) progress.push(line.slice(2)); continue; }
-    missionText.push(line); // description and any other section: links show on the mission
+    if (section === "progress" && /^- /.test(line)) progress.push(line.slice(2));
   }
   const nodes = subtaskNodes(body);
   const subtasks = nodes.map((x) => {
@@ -243,7 +245,12 @@ export function parseMission(text, id) {
   });
   const title = data.title || (/^#\s+(.*)$/m.exec(body)?.[1]) || id;
   const jira = [].concat(data.jira || []).filter(Boolean);
-  const links = dedupeLinks([...jira.map((key) => ({ kind: "jira", key })), ...extractLinks(missionText.join("\n"))]);
+  // The mission line shows every link in the file (description, subtasks, progress), once each;
+  // a subtask line shows its own. Jira keys from the jira field come first. A key without a URL
+  // and the same key with one count once (the one with the URL wins).
+  const all = [...jira.map((key) => ({ kind: "jira", key })), ...extractLinks(body)];
+  const withUrl = new Map(all.filter((l) => l.kind === "jira" && l.url).map((l) => [l.key, l]));
+  const links = dedupeLinks(all.map((l) => (l.kind === "jira" && !l.url && withUrl.has(l.key) ? withUrl.get(l.key) : l)));
   return {
     kind: "mission",
     id: data.id || id,

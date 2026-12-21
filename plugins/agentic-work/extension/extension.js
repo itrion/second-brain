@@ -231,11 +231,12 @@ const linkMarkType = vscode.window.createTextEditorDecorationType({ color: new v
 // Experiment (agenticWork.iconFont): draw link icons inside the text buffer with VS Code's own
 // icon font. The editor can't put codicons in text, but a decoration's CSS can switch font-family
 // to "codicon", which the workbench already loads. Unofficial: a VS Code update could break it.
-const ICON_CHAR = { pr: "\uEA64", jira: "\uEB0C", issue: "\uEB0C", teams: "\uEAC7", note: "\uEB26", web: "\uEB01" };
+const ICON_CHAR = { pr: "\uEA64", jira: "\uEB0C", issue: "\uEB0C", teams: "\uEAC7", note: "\uEB26", github: "\uEA84", web: "\uEB15" };
 const iconFontType = vscode.window.createTextEditorDecorationType({
   after: { color: new vscode.ThemeColor("textLink.foreground"), textDecoration: "none; font-family: codicon; font-size: 14px; vertical-align: middle; letter-spacing: 0.4ch" },
 });
-const LINK_ICON = { pr: "git-pull-request", issue: "issue-opened", jira: "issues", teams: "comment-discussion", note: "note", web: "globe" };
+// One icon per kind; a link we can't place gets the plain chain.
+const LINK_ICON = { pr: "git-pull-request", issue: "issue-opened", jira: "issues", teams: "comment-discussion", note: "note", github: "github", web: "link" };
 function resolveLink(l, missionId) {
   const short = (repo) => (repo || "").split("/").pop();
   switch (l.kind) {
@@ -246,6 +247,7 @@ function resolveLink(l, missionId) {
       return { icon: LINK_ICON.jira, label: l.key, detail: "Jira", url: l.url || (base ? base.replace(/\/?$/, "/") + l.key : null) };
     }
     case "teams": return { icon: LINK_ICON.teams, label: "Teams message", detail: "", url: l.url };
+    case "github": return { icon: LINK_ICON.github, label: l.path ? l.path.replace(/^(actions\/runs\/\d+).*/, "$1").slice(0, 50) : short(l.repo), detail: l.path ? short(l.repo) : "GitHub", url: l.url };
     case "note": return { icon: LINK_ICON.note, label: l.label || l.path, detail: "note", file: missionId && !/^\//.test(l.path) ? path.join(root, "missions", missionId, l.path) : l.path };
     default: return { icon: LINK_ICON.web, label: l.host || l.url, detail: "", url: l.url };
   }
