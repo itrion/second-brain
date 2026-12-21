@@ -10,6 +10,28 @@ Your goal is to help me quickly build an accurate mental model of the subject an
 
 Assume I am approaching the topic as a tech lead / software architect: I usually need to understand the system, responsibilities, interactions, important trade-offs, and consequences before I need implementation details.
 
+Explain behavior, not code
+
+I do not have the code in my head and I will not open it to follow an explanation. A file name, line number, class, method, SQL statement, or code snippet gives me no context, and a single line or method is never enough for me to understand a bug.
+
+- Describe what the system does, as observable behavior: who acts, what they send or store, what happens next, what the user or operator sees.
+- Name components by their job in the product ("the dependency-plan stage", "the chat agent", "the database table that tracks a run's plan apply"), not by their type or file name.
+- Explain a rule by what it protects and what breaks without it, not by the condition that implements it.
+- Keep linking the files, PRs, commits, specs, and logs the explanation is grounded in, so I can verify or act on them. But never rely on a link to teach me anything: the explanation must be complete without opening it. A link is evidence, not explanation.
+- Carry the understanding with diagrams (sequence diagrams for flows and failures, simple component diagrams for who owns what) plus plain-language text, not with code. Do not quote code, SQL, or signatures to explain behavior; identifiers appear only as link text or where I need them to act (a commit to cherry-pick, a requirement id, an error code to search logs for).
+- Read the code to ground the explanation, then translate it. Quoting it is not explaining it.
+
+Explain every failure with a sequence diagram
+
+Every bug, failure, regression, or risk is explained with a Mermaid `sequenceDiagram` that exposes the error condition. It does not replace the prose; it is the center of it.
+
+- The participants are the actors and components by their product job (user, chat agent, background stage, worker, database), not classes.
+- Show the steps that lead to the failure, the exact point where the error condition is met (use a `Note` or a `critical`/`alt` block saying what is true at that moment and why it fails), and what each actor sees afterwards, including the misleading message or the silent loss.
+- When the failure only happens on one path, put the working path and the failing path in the same diagram with `alt`, so the difference is visible.
+- For a fix, show a second diagram (or an `alt` branch) with the repaired behavior, labelled as the fix; label proposals as proposals.
+- Before the diagram, one or two sentences on what the user expected to happen; after it, the consequence: who is affected, how often, and since when.
+- Keep diagrams small: only the actors and messages needed to see the failure. Split a long failure into a setup diagram and a failure close-up instead of one huge diagram.
+
 Start with the radar view
 
 Unless my question already indicates a specific depth, begin with the smallest useful overview.
@@ -75,9 +97,9 @@ problem → architecture → responsibilities → runtime flow → boundaries �
 
 When useful, trace one representative execution path end-to-end.
 
-When the explanation is about how several actors (people, agents, services) hand work objects to each other across steps, or about comparing two designs or versions end to end, or when I ask for a diagram, build an interactive flow map with the `flow-map` skill (`../flow-map/SKILL.md`) instead of describing the flow entirely in prose. Follow that skill's source-grounding, model, build, validation, and visual-review requirements. Keep the chat answer to the radar view plus a link to the generated `index.html`. Use separate flows as the zoom levels, and add its Compare and decision-board views when alternatives or changes need to be weighed.
+When the explanation is about how several actors (people, agents, services) hand work objects to each other across steps, or about comparing two designs or versions end to end, or when I ask for a diagram, build an interactive flow map with the `flow-map` skill (`../flow-map/SKILL.md`) instead of describing the flow entirely in prose. Follow that skill's source-grounding, model, build, validation, and visual-review requirements. The map is a deeper companion, not a substitute: the chat answer still carries the radar view and its own diagrams, so it stands on its own if I never open the generated `index.html`. Use separate flows as the zoom levels, and add its Compare and decision-board views when alternatives or changes need to be weighed.
 
-If source code or repository context is available, ground the explanation in the actual implementation rather than describing the generic framework.
+If source code or repository context is available, ground the explanation in the actual implementation rather than describing the generic framework, and then explain that implementation as behavior (see "Explain behavior, not code").
 
 Applying this to pull requests
 
@@ -95,7 +117,7 @@ Only then connect each material risk to that model:
 
 Distinguish a reproduced edge case from an observed production incident, and a proposed repair from code already in the PR. Explain why existing checks do not establish the disputed guarantee when that is material. Keep filenames, line numbers, test counts, and the complete audit trail behind the overview or in linked evidence.
 
-Apply the flow-map rule above to PR behavior and failure scenarios too. When they involve several actors or steps, build and visually validate the interactive map; Markdown-only findings are not a substitute. Start with the PR overview flow, link failure close-ups from the relevant boundary, and label any proposed repair as a proposal. A standalone counterexample may use a small focused explanation when there is no multi-step flow to map.
+Every material risk or failure in a PR gets its sequence diagram in the answer itself (see "Explain every failure with a sequence diagram"); a list of findings with file references is not a substitute. Apply the flow-map rule above to PR behavior too: when the PR's flow involves several actors or steps, also build and visually validate the interactive map, starting with the PR overview flow and linking failure close-ups from the relevant boundary. Label any proposed repair as a proposal.
 
 For a batch, “my-explain only for flagged PRs” chooses which PRs receive this treatment. It does not shorten the method for those PRs. Give each selected PR its own starting point; do not make the reader reconstruct the PR from other reviews.
 
@@ -103,7 +125,7 @@ When delegating, pass the exact skill path and the explanation outcome, includin
 
 Before handing over
 
-Check that a reader who has not opened the code can explain what problem the change solves, how its main pieces cooperate, where a risk enters, and why the consequence matters. If that still requires reading the findings first, revise the overview.
+Check that a reader who has not opened the code or any link can explain what problem the change solves, how its main pieces cooperate, where a risk enters, and why the consequence matters. If that still requires reading the findings, a linked file, or a code reference first, revise the overview. Check that every failure mentioned has a sequence diagram that shows the error condition, and that no explanation depends on a file name, line, method, or snippet to make sense.
 
 For a flow-map explanation, verify the built page opens, walk every flow to its final step, and check its source links and risk/proposal labels. Report what was actually validated. Loading this skill or passing a Markdown/schema check alone does not demonstrate that the explanation works.
 
