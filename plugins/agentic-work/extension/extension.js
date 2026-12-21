@@ -979,14 +979,38 @@ const MENU = [
   { key: "c", label: "capture to inbox", ctx: ALL, run: () => commands.capture() },
   { key: "?", label: "all keys", ctx: ALL, run: () => commands.help() },
 ];
+// The "agenticWork.prefix" context key is set asynchronously, so a fast second key can reach
+// VS Code before it: then the key's own binding runs (o opens a session) or, in a file, it is
+// typed. Both are caught here while the prefix is pending (prefixTimer is set synchronously):
+// single-key commands are routed to the chord, and a temporary "type" handler takes typed keys.
+const pkgBindings = (() => { try { return require("./package.json").contributes.keybindings; } catch { return []; } })();
+const SINGLE_KEY_OF = {};
+for (const b of pkgBindings) {
+  if (b.command === "agenticWork.chord" || !/^([a-z?]|shift\+[a-z/])$/.test(b.key)) continue;
+  const name = b.command.replace(/^agenticWork\./, "");
+  SINGLE_KEY_OF[name] = b.key === "shift+/" ? "?" : b.key.startsWith("shift+") ? b.key.slice(6).toUpperCase() : b.key;
+}
+let typeHook = null;
+const prefixPending = () => !!prefixTimer;
 function endPrefix() {
   clearTimeout(prefixTimer);
   prefixTimer = null;
+  if (typeHook) { const h = typeHook; typeHook = null; h.dispose(); }
   vscode.commands.executeCommand("setContext", "agenticWork.prefix", false);
 }
 commands.prefix = () => {
   prefixCtx = ctxOf(vscode.window.activeTextEditor);
   vscode.commands.executeCommand("setContext", "agenticWork.prefix", true);
+  if (!typeHook) {
+    // Another extension (a vim mode) may own "type": then only the routing above applies.
+    try {
+      typeHook = vscode.commands.registerCommand("type", (args) => {
+        const text = args?.text ?? "";
+        if (prefixPending() && text.length === 1) return commands.chord(text);
+        return vscode.commands.executeCommand("default:type", args);
+      });
+    } catch { typeHook = null; }
+  }
   vscode.window.setStatusBarMessage("C-c-", 1500);
   clearTimeout(prefixTimer);
   const delay = vscode.workspace.getConfiguration("agenticWork").get("whichKeyDelay", 600);
@@ -1034,6 +1058,8 @@ function activate(context) {
   context.subscriptions.push(statusItem, out, vscode.workspace.registerTextDocumentContentProvider(SCHEME, new OutlineProvider()));
   for (const [name, fn] of Object.entries(commands)) {
     context.subscriptions.push(vscode.commands.registerCommand(`agenticWork.${name}`, (...a) => {
+      // A fast second key after Ctrl+C that reached its own binding: run the chord instead.
+      if (prefixPending() && SINGLE_KEY_OF[name] && name !== "prefix" && name !== "chord") return Promise.resolve(commands.chord(SINGLE_KEY_OF[name])).catch(report);
       if (!NAV_COMMANDS.has(name)) { lastUserAction = Date.now(); if (applyPending()) changeEmitter.fire(OUTLINE_URI); }
       return Promise.resolve(commands[name](...a)).catch(report);
     }));

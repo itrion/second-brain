@@ -335,6 +335,12 @@
         "when": "agenticWork.prefix"
       },
       {
+        "key": "h",
+        "command": "agenticWork.chord",
+        "args": "h",
+        "when": "agenticWork.prefix"
+      },
+      {
         "key": "escape",
         "command": "agenticWork.chord",
         "args": "escape",

@@ -217,6 +217,26 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     const cleared2 = await until(() => !outline.document.lineAt(0).text.includes("filter"));
     step("ctrlCMenu", noMenu && ["n", "p", "u", "f", "C-c"].every((k) => keys.includes(k)) && keys.includes("s") && !!filtered && !!cleared2, { noMenu, keys, filtered: !!filtered, cleared: !!cleared2 });
 
+    // 7e. A fast second key that beats the prefix context: in the outline it reaches its own
+    // binding (s = add subtask) and must run C-c s (sort) instead; in a file it is typed and must
+    // run the chord without being inserted.
+    await vscode.window.showTextDocument(outline.document, outline.viewColumn);
+    commands.prefix();
+    await vscode.commands.executeCommand("agenticWork.subtask");
+    const sortedFast = await until(() => outline.document.lineAt(0).text.includes("sorted: state"), 3000);
+    commands.prefix();
+    await vscode.commands.executeCommand("agenticWork.subtask");
+    const unsortedFast = await until(() => !outline.document.lineAt(0).text.includes("sorted: state"), 3000);
+    const wf = await vscode.workspace.openTextDocument(file);
+    await vscode.window.showTextDocument(wf);
+    const beforeType = wf.getText();
+    commands.prefix();
+    vscode.commands.executeCommand("type", { text: "h" }); // C-c h: history pick (not awaited: it waits for a pick)
+    await sleep(500);
+    const notTyped = wf.getText() === beforeType;
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    step("fastChord", !!sortedFast && !!unsortedFast && notTyped, { sortedFast: !!sortedFast, unsortedFast: !!unsortedFast, notTyped });
+
     // 7e. An agent attaches a PR link to a subtask: the line ends in "↗ 1" and hovering it shows the PR.
     await tool("work_add_link", { mission: mission.id, subtask: "regression", url: "https://github.com/o/web-app/pull/3021" });
     await until(() => getSnap().missions.find((m) => m.id === mission.id)?.subtaskList?.some((t) => t.links?.length));
