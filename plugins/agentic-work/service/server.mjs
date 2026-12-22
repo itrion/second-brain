@@ -9,6 +9,12 @@ import { Connection } from "./rpc.mjs";
 import { WorkStore } from "./store.mjs";
 import { SessionIndex, APPROVAL_GRACE_MS, copilotAgentHostId } from "./sessions.mjs";
 import { servicePaths, buildId } from "./client.mjs";
+import { createRequire } from "node:module";
+
+// The outline text is rendered by the same module the VS Code extension uses, so every
+// client (Emacs through the stdio bridge) shows exactly the same lines.
+const outline = createRequire(import.meta.url)("../extension/outline.js");
+const asMap = (o) => new Map(Object.entries(o || {}));
 
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
 const ROOT = path.resolve(arg("--root"));
@@ -26,11 +32,11 @@ const existing = await new Promise((resolve) => {
 });
 if (existing) { say("already running", socket); process.exit(0); }
 
+// The first full session scan can take seconds (hundreds of transcripts). It runs after the
+// socket is listening, so other clients find this service instead of starting their own.
 const sessions = new SessionIndex({ home: HOME });
-sessions.scan();
 const store = new WorkStore({ root: ROOT, stateDir: dir, sessions });
 store.watch();
-store.recordNativeArchives();
 // Missions are ordered by hand; give any mission without an `order` one (first run keeps the old order).
 store.seedOrder("service").catch((e) => console.error("seedOrder", e.message));
 const conns = new Set();
@@ -98,6 +104,12 @@ const server = net.createServer((sock) => {
   conn.onNotification("exit", () => {});
   conn.onRequest("work/shutdown", () => { setTimeout(() => process.exit(0), 50); return { ok: true }; });
   conn.onRequest("work/snapshot", () => store.snapshot());
+  // Fold state lives in the client; it sends it with each request and gets { text, refs } back.
+  conn.onRequest("work/outline", (p = {}) => outline.render(store.snapshot(), {
+    open: asMap(p.open), subOpen: asMap(p.subOpen), attnOpen: asMap(p.attnOpen),
+    defaultFold: p.defaultFold || 0, showDone: !!p.showDone, showOthers: !!p.showOthers,
+    showArchived: !!p.showArchived, showAllAttention: !!p.showAllAttention, sortByState: !!p.sortByState, filter: p.filter || null,
+  }));
   const who = (p) => p?.actor || actor;
   conn.onRequest("work/update", (p) => store.update(p.target, p.op, who(p)));
   conn.onRequest("work/datePrefixFolders", (p) => store.datePrefixFolders(who(p)));
@@ -146,9 +158,15 @@ const listen = (retry) => server.listen(socket, () => {
   owner = true;
   fs.chmodSync(socket, 0o600);
   say(`listening ${socket} root=${ROOT} build=${BUILD}`);
+  if (server.scanned) return;
+  server.scanned = true;
+  setImmediate(() => {
+    try { sessions.scan(); store.recordNativeArchives(); } catch (e) { say("scan error", e.message); }
+    broadcast(true);
+  });
 });
 server.on("error", (e) => {
-  if (e.code !== "EADDRINUSE") { say(`server error: ${e.message}`); process.exit(1); }
+  if (e.code !== "EADDRINUSE" && e.code !== "EEXIST") { say(`server error: ${e.message}`); process.exit(1); }
   const probe = net.connect(socket);
   probe.once("connect", () => { probe.destroy(); say("another service is already listening; exiting"); process.exit(0); });
   probe.once("error", () => {

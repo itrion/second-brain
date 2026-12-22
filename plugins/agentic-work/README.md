@@ -12,6 +12,8 @@ Background: [spike findings](../agentic-work-spike/findings.md) (local only).
 | `service/sessions.mjs` | Read-only session index over `~/.codex/sessions`, `~/.claude/projects`, `~/.copilot/session-state` and the hook log. Derives `running / needs-approval / needs-input / needs-review / idle / offline` and Jira keys. |
 | `service/store.mjs` + `server.mjs` | The **only writer**. An open file is changed through its editor buffer (versioned, retried if you typed meanwhile, saved only if it was clean). A closed file is written atomically. Every change goes to `<root>/.changes.jsonl` with its actor. One service per root on a Unix socket; LSP-framed JSON-RPC. |
 | `service/mcp.mjs` | MCP server for agents: `work_list`, `work_get`, `work_find_for_session`, `work_link_session`, `work_progress`, `work_set_state`, `work_add_subtask`, `work_check_subtask`, `work_set_subtask_state`, `work_write_note`, `work_capture`. |
+| `service/bridge.mjs` | Stdio bridge for editors that speak LSP-framed JSON-RPC over a child process (Emacs `jsonrpc.el`). It starts the service if needed and relays both ways. `work/outline` returns the outline text and refs rendered by `extension/outline.js`, so every client shows the same lines. |
+| `emacs/agentic-work.el` | Emacs client: the same outline in a `special-mode` buffer, keys mirroring VS Code, C-c menu with which-key labels, mission files auto-revert. |
 | `extension/` | VS Code client: org-agenda-style **outline** buffer with single-key commands, **board** webview, status-bar attention badge, mission-file shortcuts. Plain JS, no build, no dependencies. |
 
 Work-item **state** (GTD keywords) and **session status** are separate. Attention comes from session status. A mission shows `⚑n` when n of its sessions are waiting on you, without changing its state.
@@ -50,10 +52,24 @@ aw list | get <m> | find [sid] | link <m> [--subtask <text>] | progress <m> <tex
 aw subtask <m> <text> [--url <u>] | ref <m> <url> [--subtask <t>] | check <m> <text> [--undo] | note <m> <name.md> [file|stdin] | capture [-p A] <text>
 ```
 
+## Emacs
+
+Load `emacs/` and bind the outline; the work root defaults to the one `aw` uses (`$AGENTIC_WORK_ROOT` or `~/.config/agentic-work/root`):
+
+```elisp
+(add-to-list 'load-path "<notepad>/plugins/agentic-work/emacs")
+(autoload 'agentic-work-outline "agentic-work" nil t)
+(autoload 'agentic-work-capture "agentic-work" nil t)
+(global-set-key (kbd "C-c a") #'agentic-work-outline)
+(global-set-key (kbd "C-c c") #'agentic-work-capture)
+```
+
+Keys in the outline: TAB / S-TAB fold, M-1..M-4 fold levels, RET open (mission file at the subtask, a session in its app), o open the first session, t state, S-left / S-right cycle state, S-up / S-down move (the cursor follows), M-left / M-right nest a subtask, M-RET new sibling subtask, s subtask, p progress, c capture, a mark read, l link, u unlink, x archive, S sort by attention, D / U / Z sections, f filter, C-/ undo, C-? redo, g refresh, ? all keys. The C-c menu has n / p / u headings, t state, o links, l link, f filter, s sort, h history, C-c C-c tick. Set `agentic-work-jira-url` for bare Jira keys.
+
 ## Tests
 
 ```bash
-node --test --test-timeout=60000 test/*.test.mjs   # model, session index, service, MCP
+node --test --test-timeout=60000 test/*.test.mjs   # model, session index, service, MCP, stdio bridge
 bash test/run-vscode-e2e.sh                          # isolated VS Code instance, real MCP agent
 ```
 
@@ -64,5 +80,4 @@ For iterating on the UI, `bash test/dev-vscode.sh` opens a test VS Code (window 
 - **Chat panel in the system** for hosted sessions: Codex on the shared daemon (live two-way) and Claude over stream-json (turn-based handoff). Both protocols are proven in the spike.
 - **Start a session from a mission**, with its context.
 - Copilot: reply into an existing VS Code chat (needs the command-argument check from the spike).
-- Emacs client via eglot (the service already speaks LSP framing; it needs a small stdio↔socket bridge).
 - Attention notifications beyond VS Code (desktop or phone).

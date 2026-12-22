@@ -59,7 +59,7 @@ export async function connect(root, { role = "viewer", actor = role, home = DEFA
     let sock = await tryConnect(socket);
     if (!sock && spawnIfMissing) {
       startServer(root, { home, nodePath, env });
-      for (let i = 0; i < 60 && !sock; i++) { await new Promise((r) => setTimeout(r, 100)); sock = await tryConnect(socket); }
+      for (let i = 0; i < 200 && !sock; i++) { await new Promise((r) => setTimeout(r, 100)); sock = await tryConnect(socket); }
     }
     if (!sock) throw new Error(`work service not reachable at ${socket}`);
     const conn = new Connection(sock);
