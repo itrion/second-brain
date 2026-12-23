@@ -8,6 +8,7 @@ import path from "node:path";
 import { connect } from "./client.mjs";
 import { makeTools } from "./tools.mjs";
 import { STATES } from "./core.mjs";
+import { NAMING_POLICY } from "./naming.mjs";
 
 const HELP = `aw — update Johan's work items (missions and inbox)
 
@@ -21,6 +22,7 @@ const HELP = `aw — update Johan's work items (missions and inbox)
   aw subtask <mission> <text…> [--url <url>]  add a subtask (with its PR/Jira/doc link)
   aw ref <mission> <url> [--subtask <text>]   attach a link to the mission or one of its subtasks
   aw state <mission> <STATE> [why…] --subtask <text>   set a subtask keyword (OPEN INPROGRESS FOLLOWING BLOCKED DONE WONT)
+  aw rename <mission> --subtask <text> <new title…>   rename a subtask; keeps its state, links and sessions
   aw check <mission> <text…> [--undo]   mark DONE (or open again) the subtask containing <text>
   aw note <mission> <name.md> [file]    write a note in the mission folder (content from file or stdin)
   aw capture <text…>                    capture a small item in the inbox
@@ -31,7 +33,10 @@ const HELP = `aw — update Johan's work items (missions and inbox)
                                         The issue key goes in --jira, not in the title
 
 Options: --json (raw output)  --root <dir>  --provider <p> --session <id> (default: from the environment)
-Root comes from --root, $AGENTIC_WORK_ROOT, or ~/.config/agentic-work/root.`;
+Root comes from --root, $AGENTIC_WORK_ROOT, or ~/.config/agentic-work/root.
+
+Writing titles (aw new, aw subtask, aw rename, aw capture):
+${NAMING_POLICY}`;
 
 // ---- argument parsing -------------------------------------------------------------
 const argv = process.argv.slice(2);
@@ -115,6 +120,10 @@ const COMMANDS = {
   },
   subtask: async () => { need(2, "subtask <mission> <text…> [--url <url>]"); return tools.work_add_subtask({ mission: rest[0], text: text(1), ...(flags.url ? { url: flags.url } : {}), ...me }); },
   ref: async () => { need(2, "ref <mission> <url> [--subtask <text>]"); return tools.work_add_link({ mission: rest[0], url: rest[1], ...(flags.subtask ? { subtask: flags.subtask } : {}), ...me }); },
+  rename: async () => {
+    if (!flags.subtask || rest.length < 2) die("usage: aw rename <mission> --subtask <current text> <new title…>");
+    return tools.work_rename_subtask({ mission: rest[0], text: flags.subtask, to: text(1), ...me });
+  },
   check: async () => { need(2, "check <mission> <text…> [--undo]"); return tools.work_check_subtask({ mission: rest[0], text: text(1), done: !flags.undo, ...me }); },
   note: async () => {
     need(2, "note <mission> <name.md> [file]");

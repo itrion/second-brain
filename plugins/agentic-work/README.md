@@ -11,7 +11,8 @@ Background: [spike findings](../agentic-work-spike/findings.md) (local only).
 | `service/core.mjs` | Work-item format: `inbox.md` lines (`- STATE [#P] Title :tags:`) and `missions/<id>/mission.md` (frontmatter + `## Subtasks` + `## Progress`). Minimal edits per operation. |
 | `service/sessions.mjs` | Read-only session index over `~/.codex/sessions`, `~/.claude/projects`, `~/.copilot/session-state` and the hook log. Derives `running / needs-approval / needs-input / needs-review / idle / offline` and Jira keys. |
 | `service/store.mjs` + `server.mjs` | The **only writer**. An open file is changed through its editor buffer (versioned, retried if you typed meanwhile, saved only if it was clean). A closed file is written atomically. Every change goes to `<root>/.changes.jsonl` with its actor. One service per root on a Unix socket; LSP-framed JSON-RPC. |
-| `service/mcp.mjs` | MCP server for agents: `work_list`, `work_get`, `work_find_for_session`, `work_link_session`, `work_progress`, `work_set_state`, `work_add_subtask`, `work_check_subtask`, `work_set_subtask_state`, `work_write_note`, `work_capture`. |
+| `service/naming-policy.md`, `naming.mjs` | The one set of rules for mission and subtask titles (plain English, a concrete action and outcome, no chat context needed, details in notes, one outcome per subtask, with examples). The agent tools that create or rename work items, `aw help` and the installed agent instructions all carry this text. |
+| `service/mcp.mjs` | MCP server for agents: `work_list`, `work_get`, `work_find_for_session`, `work_link_session`, `work_progress`, `work_set_state`, `work_add_subtask`, `work_rename_subtask`, `work_check_subtask`, `work_set_subtask_state`, `work_write_note`, `work_capture`. |
 | `service/bridge.mjs` | Stdio bridge for editors that speak LSP-framed JSON-RPC over a child process (Emacs `jsonrpc.el`). It starts the service if needed and relays both ways. `work/outline` returns the outline text and refs rendered by `extension/outline.js`, so every client shows the same lines. |
 | `emacs/agentic-work.el` | Emacs client: the same outline in a `special-mode` buffer, keys mirroring VS Code, C-c menu with which-key labels, mission files auto-revert. |
 | `extension/` | VS Code client: org-agenda-style **outline** buffer with single-key commands, **board** webview, status-bar attention badge, mission-file shortcuts. Plain JS, no build, no dependencies. |
@@ -39,7 +40,7 @@ bash install.sh "<work-root>"   # e.g. the notepad workspace's work/ folder
 bash install.sh --remove
 ```
 
-This symlinks the extension into `~/.vscode/extensions`, installs the `aw` CLI at `~/.local/bin/aw` (default root in `~/.config/agentic-work/root`), registers the MCP server for Codex (`~/.codex/config.toml`), and tries Claude (`claude mcp add --scope user`). VS Code Copilot and the Copilot CLI get no MCP registration (the organization's policy blocks local MCP servers there: "MCP server 'agentic-work' is blocked by policy"), and earlier registrations are removed. It appends a marked, removable instruction block to `~/.codex/AGENTS.md` (MCP tools), `~/.copilot/copilot-instructions.md` (the `aw` CLI, passing its session id) and `~/.claude/CLAUDE.md` (MCP tools if registration worked, otherwise the `aw` CLI — Claude Code here only allows managed MCP servers). The spike's status hooks (`../agentic-work-spike/hooks/install.sh`) feed the hook log that the index reads.
+This symlinks the extension into `~/.vscode/extensions`, installs the `aw` CLI at `~/.local/bin/aw` (default root in `~/.config/agentic-work/root`), registers the MCP server for Codex (`~/.codex/config.toml`), and tries Claude (`claude mcp add --scope user`). VS Code Copilot and the Copilot CLI get no MCP registration (the organization's policy blocks local MCP servers there: "MCP server 'agentic-work' is blocked by policy"), and earlier registrations are removed. It appends a marked, removable instruction block, ending with the title rules from `service/naming-policy.md`, to `~/.codex/AGENTS.md` (MCP tools), `~/.copilot/copilot-instructions.md` (the `aw` CLI, passing its session id) and `~/.claude/CLAUDE.md` (MCP tools if registration worked, otherwise the `aw` CLI — Claude Code here only allows managed MCP servers). The spike's status hooks (`../agentic-work-spike/hooks/install.sh`) feed the hook log that the index reads.
 
 ## `aw` CLI
 
@@ -49,7 +50,7 @@ Agents attach every task to a mission: `aw find` / `aw list` first, link if one 
 
 ```
 aw list | get <m> | find [sid] | link <m> [--subtask <text>] | progress <m> <text> | state <m> <STATE> [why] [--subtask <text>]
-aw subtask <m> <text> [--url <u>] | ref <m> <url> [--subtask <t>] | check <m> <text> [--undo] | note <m> <name.md> [file|stdin] | capture [-p A] <text>
+aw subtask <m> <text> [--url <u>] | rename <m> --subtask <text> <new title> | ref <m> <url> [--subtask <t>] | check <m> <text> [--undo] | note <m> <name.md> [file|stdin] | capture [-p A] <text>
 ```
 
 ## Emacs

@@ -222,10 +222,13 @@ function findSub(nodes, op) {
 }
 
 function subReason(progress, text, state) {
-  const tail = ` Subtask "${text}" → ${state}: `;
+  // Walk back through progress; a rename line means older entries use the old text.
   for (let i = progress.length - 1; i >= 0; i--) {
+    const tail = ` Subtask "${text}" → ${state}: `;
     const k = progress[i].indexOf(tail);
     if (k >= 0) return { text: progress[i].slice(k + tail.length).trim() };
+    const r = / Subtask "(.*)" renamed to "(.*)"$/.exec(progress[i]);
+    if (r && r[2] === text) text = r[1];
   }
   return null;
 }
@@ -439,6 +442,25 @@ export function missionEdits(text, op, { actor = "human", now } = {}) {
       const at = lineOffset(lines, x.line);
       const edits = [{ start: at, end: at + lines[x.line].length, newText: subLine(x.indent, state, x.text) }];
       if (typeof op.note === "string" && op.note.trim()) edits.push(appendToSection(text, "Progress", `- ${stamp(now)} (${actor}) Subtask "${x.text}" → ${state}: ${op.note.trim().replace(/\n+/g, " ")}`));
+      return edits;
+    }
+    // Rename keeps the line's keyword, its indented links and children, and moves the sessions
+    // linked to it; the progress line records the old title (and lets its reason follow it).
+    case "renameSubtask": {
+      const to = String(op.to ?? "").replace(/\s+/g, " ").trim();
+      if (!to) throw new Error("the new subtask title is empty");
+      const nodes = subtaskNodes(text), x = findSub(nodes, op);
+      if (!x) throw new Error(`subtask not found: ${op.text ?? op.index}`);
+      if (x.text === to) return [];
+      if (nodes.some((y) => y !== x && y.text === to)) throw new Error(`another subtask already has that title: ${to}`);
+      const lines = text.split("\n");
+      const at = lineOffset(lines, x.line);
+      const edits = [{ start: at, end: at + lines[x.line].length, newText: subLine(x.indent, x.state, to) }];
+      const { fm } = splitFrontmatter(text);
+      if (fm && (parseYamlSubset(fm).sessions || []).some((s) => s.subtask === x.text)) {
+        edits.push(frontmatterEdit(text, (d) => { for (const s of d.sessions || []) if (s.subtask === x.text) s.subtask = to; }));
+      }
+      edits.push(appendToSection(text, "Progress", `- ${stamp(now)} (${actor}) Subtask "${x.text}" renamed to "${to}"`));
       return edits;
     }
     // Alt+Right / Alt+Left: make a subtask (with its children) a child of the one above it, or

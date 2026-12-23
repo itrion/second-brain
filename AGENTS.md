@@ -113,16 +113,13 @@ Client-specific details (key meetings, key stakeholders, own team, accounts, rep
 
 ## Clear work-item titles
 
-- Missions and subtasks are a shared coordination tool for Johan and the agents. Write their titles for Johan first, in plain English that makes sense without the chat history and is suitable for screen sharing.
-- Name the concrete action and intended outcome. A reader should understand what is being worked on, what remains, and what completion means without asking for an explanation.
-- Avoid unexplained acronyms, compressed technical labels, implementation jargon, and vague titles beginning with words such as “Follow” or “Manage”. Use familiar technical terms only when they help the reader.
-- Keep implementation details, error messages, version numbers and diagnostic evidence in the subtask's notes and links. Keep the title focused on the human-understandable result.
-- Split a task when it combines independently completable outcomes. Preserve existing links, history and completion states when clarifying the work.
-- Before creating or updating a title, check: “Would Johan understand this while sharing his screen with someone who has not read this conversation?”
+- Missions and subtasks are a shared coordination tool for Johan and the agents, and he shares them on screen. Write every title in plain English that makes sense without the chat history.
+- The full rules and examples live in one place, `plugins/agentic-work/service/naming-policy.md`. `install.sh` copies them into the global Claude, Codex and Copilot instructions, and `aw help` and the agent tools that create or rename work items repeat them. Change the rules there, then rerun the installer.
+- To clarify an unclear subtask, rename it (`aw rename <mission> --subtask "<current text>" "<new title>"`; MCP: `work_rename_subtask`). That keeps its state, links, sessions and history.
 
 ## Agentic Work Items
 
-Every agent session (Claude, Codex, Copilot) that works on a user story or mission attaches to it in `work/`. Claude and Copilot use the `aw` CLI (organization policy blocks local MCP servers there; Copilot passes `--session <id>`, from `get_current_session`); Codex uses the `agentic-work` MCP tools. Both go through the same single-writer service, so edits never clash with Johan's open buffers and every change is logged with its author. The commands below are `aw`; the MCP tools are the same operations (`work_find_for_session`, `work_link_session`, `work_progress`, `work_set_state`, `work_add_subtask`, `work_check_subtask`, `work_write_note`, `work_capture`, `work_create_mission`, `work_get`, `work_list`).
+Every agent session (Claude, Codex, Copilot) that works on a user story or mission attaches to it in `work/`. Claude and Copilot use the `aw` CLI (organization policy blocks local MCP servers there; Copilot passes `--session <id>`, from `get_current_session`); Codex uses the `agentic-work` MCP tools. Both go through the same single-writer service, so edits never clash with Johan's open buffers and every change is logged with its author. The commands below are `aw`; the MCP tools are the same operations (`work_find_for_session`, `work_link_session`, `work_progress`, `work_set_state`, `work_add_subtask`, `work_rename_subtask`, `work_check_subtask`, `work_write_note`, `work_capture`, `work_create_mission`, `work_get`, `work_list`).
 
 - At the start of a task, find the mission: `aw find` (your session id is picked up automatically) or `aw list`. If one clearly matches, link once with `aw link <mission>`. Linking records the provider, session id and title; never invent an id.
 - If no mission clearly matches, create one and work in it (`aw new "<title>" --jira <KEY>`, which also links your session; MCP: `work_create_mission`). Check `aw find` / `aw list` first so you don't duplicate a mission. Give it a plain title and put the Jira key in its jira field. Out-of-scope findings can go in the inbox with `aw capture`.
