@@ -75,9 +75,6 @@ bash test/run-vscode-e2e.sh                          # isolated VS Code instance
 
 For iterating on the UI, `bash test/dev-vscode.sh` opens a test VS Code (window title "AW DEV") that stays open: its own profile, a sandbox copy of the work root in `/tmp/aw-dev/root`, real session stores read-only (archiving never reaches real Codex threads). It reloads itself whenever extension or service code changes and writes the rendered outline to `/tmp/aw-dev/outline.txt`. `--reset` takes a fresh copy of the work root; `--stop` closes it.
 
-## Not in iteration one (next)
+## Out of scope
 
-- **Chat panel in the system** for hosted sessions: Codex on the shared daemon (live two-way) and Claude over stream-json (turn-based handoff). Both protocols are proven in the spike.
-- **Start a session from a mission**, with its context.
-- Copilot: reply into an existing VS Code chat (needs the command-argument check from the spike).
-- Attention notifications beyond VS Code (desktop or phone).
+- **Chatting from the system.** Sessions are answered in their own app; the outline opens them there. The protocols for hosting Codex and Claude sessions were proven in the spike, but it is not planned for now.
