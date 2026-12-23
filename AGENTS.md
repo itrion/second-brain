@@ -111,6 +111,15 @@ Client-specific details (key meetings, key stakeholders, own team, accounts, rep
 - If the task is about improving the system itself, use `system-auditor`.
 - For PR reviews and explanations, follow `memory/johan-workflow-preferences.md` and load `plugins/notepad-workspace/skills/my-explain/SKILL.md`. Apply the method to the requested PRs before presenting technical findings.
 
+## Clear work-item titles
+
+- Missions and subtasks are a shared coordination tool for Johan and the agents. Write their titles for Johan first, in plain English that makes sense without the chat history and is suitable for screen sharing.
+- Name the concrete action and intended outcome. A reader should understand what is being worked on, what remains, and what completion means without asking for an explanation.
+- Avoid unexplained acronyms, compressed technical labels, implementation jargon, and vague titles beginning with words such as “Follow” or “Manage”. Use familiar technical terms only when they help the reader.
+- Keep implementation details, error messages, version numbers and diagnostic evidence in the subtask's notes and links. Keep the title focused on the human-understandable result.
+- Split a task when it combines independently completable outcomes. Preserve existing links, history and completion states when clarifying the work.
+- Before creating or updating a title, check: “Would Johan understand this while sharing his screen with someone who has not read this conversation?”
+
 ## Agentic Work Items
 
 Every agent session (Claude, Codex, Copilot) that works on a user story or mission attaches to it in `work/`. Claude and Copilot use the `aw` CLI (organization policy blocks local MCP servers there; Copilot passes `--session <id>`, from `get_current_session`); Codex uses the `agentic-work` MCP tools. Both go through the same single-writer service, so edits never clash with Johan's open buffers and every change is logged with its author. The commands below are `aw`; the MCP tools are the same operations (`work_find_for_session`, `work_link_session`, `work_progress`, `work_set_state`, `work_add_subtask`, `work_check_subtask`, `work_write_note`, `work_capture`, `work_create_mission`, `work_get`, `work_list`).
