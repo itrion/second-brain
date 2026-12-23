@@ -37,7 +37,7 @@ Follow this workflow:
 
 ## Copy-ready delivery
 
-Fixgram's working pattern is a `writing` block with `variant="chat_message"`. Use that same rendered block for every Teams message draft, with a short title and a unique id. Put the complete message inside it. Do not use a Markdown quote, code fence, or plain-text-only response for the message. The user copies the rendered block into Teams.
+Fixgram's working pattern is a `writing` block with `variant="chat_message"`. Use that same rendered block for every Teams message draft, with a short title and a unique id, in hosts that render it (Claude, Codex). In GitHub Copilot in VS Code, follow [GitHub Copilot in VS Code](#github-copilot-in-vs-code) instead. Put the complete message inside it. Do not use a Markdown quote, code fence, or plain-text-only response for the message. The user copies the rendered block into Teams.
 
 Use Markdown emphasis, lists, and descriptive links inside the block. When the source provides a PR, Jira, or shared-document URL, link the relevant words, for example `[PR #146](https://github.com/...)`. Do not replace a known URL with an unlinked `#146`, and do not invent URLs.
 
@@ -58,6 +58,18 @@ The fence above illustrates the syntax only. The actual answer must contain the 
 Build an offline page with `python3 scripts/build_copy_page.py message.json <output.html>`. The JSON contains `title` and `html`, a message fragment using paragraphs, `<strong>` headings, lists, and `<a href="…">` links. The script embeds the fragment in `assets/copy-message.html`. Open the page in a browser and use **Copy formatted message**, then paste normally into Teams. It writes both `text/html` and `text/plain`; the plain fallback retains link URLs. The message remains editable in the page.
 
 Validate the generated page and clipboard behavior when the browser surface is available. If unavailable, state that limit; do not mark a real Teams paste as verified. Never send the message as a workaround for a copy problem without authorization.
+
+### GitHub Copilot in VS Code
+
+Copilot Chat in VS Code does not render the `:::writing` block: it shows the directive as literal text, and copying from the chat loses bold text and links. In Copilot, do not use the writing block. Deliver the message this way instead:
+
+1. Write the message JSON (`title` and an `html` fragment, as for the HTML copy page) to a temporary file outside the repository, for example `/tmp/tell-my-team/<id>.json`.
+2. Put it on the clipboard with `python3 scripts/copy_to_clipboard.py <file>.json` (macOS). It writes the HTML with links and formatting plus a plain-text fallback that keeps each link's URL, the same flavors a browser copy produces. It validates the fragment with the same rules as `build_copy_page.py`.
+3. Confirm the clipboard holds both flavors (`osascript -e 'clipboard info'` lists `«class HTML»` and `«class utf8»`) before saying it is copied.
+4. In the chat reply, show the same message as normal Markdown, with no fence and no directive, so Johan can read it. Then say it is already on the clipboard and that a normal paste in Teams keeps the formatting.
+5. If Johan wants to edit it before pasting, or the clipboard write fails, also build the HTML copy page and open it in his default browser with `open <output.html>`. That page has its own **Copy formatted message** button.
+
+Do not call a Teams paste verified: the script proves only what the clipboard holds. When Johan changes the draft in the chat, regenerate the JSON and copy it again rather than asking him to fix the formatting by hand.
 
 Default structure:
 
