@@ -138,19 +138,19 @@ sequenceDiagram
   participant O as Outline (VS Code / Emacs)
   participant S as Work service
   participant F as work/ files
-  participant A as Agent session (e.g. Codex)
+  participant A as Agent session, e.g. Codex
 
   J->>A: start a task in the agent's own app
   A->>S: aw find / link mission
   S->>F: add session to mission.md, log change
   S-->>O: snapshot: session appears under the mission
   A->>S: progress, tick subtask, attach PR
-  S->>F: small edits, logged with "codex:<id>"
+  S->>F: small edits, logged with the session as author
   A-->>A: asks a question and waits
   Note over S: session index sees the question
   S-->>O: NEEDS YOU: answer
   J->>O: RET on the session
-  O->>A: opens the chat in its app; you answer there
+  O->>A: opens the chat in its app, you answer there
 ```
 
 ### Clients
