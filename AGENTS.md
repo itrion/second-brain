@@ -33,7 +33,9 @@ Commit changes to Second Brain and push them directly to `origin/main`.
 
 For open design decisions in Agentic Work, including the Agentic Outline, start with the smallest prototype that shows the proposed behavior in the conversation. Use a text sketch or a clickable mockup with sample data. Iterate with Johan there until the behavior is agreed.
 
-Promote the agreed design into the extension or service, then run the relevant automated checks and verify UI changes in the isolated VS Code development instance as needed. Save extension packaging, installation, and deployment for validation or release.
+For Agentic Outline changes, start from sample output of the shared renderer used by VS Code and Emacs. Match the editor buffer's monospace rows, section order, state column, indentation, and fold markers. Use the existing keyboard conventions for interactions that the prototype needs to show.
+
+Promote the agreed design into Agentic Work, then run the relevant automated checks and verify it in the affected editor clients as needed. Use the isolated VS Code development instance for VS Code UI validation. Save extension packaging, installation, and deployment for validation or release.
 
 ## Publishing Rule
 
