@@ -53,6 +53,21 @@ aw list | get <m> | find [sid] | link <m> [--subtask <text>] | progress <m> <tex
 aw subtask <m> <text> [--url <u>] | rename <m> --subtask <text> <new title> | ref <m> <url> [--subtask <t>] | check <m> <text> [--undo] | note <m> <name.md> [file|stdin] | capture [-p A] <text>
 ```
 
+## Recurring work
+
+The shared VS Code and Emacs outline shows a folded **RECURRING** section when routines are registered. Press `TAB` on a routine to see recent occurrences, `C-c C-c` to complete a due manual occurrence, and `RET` to open its mission or the run's Codex chat. Completion follows the original cadence and carries one open occurrence across missed dates. Scheduled failures or interruptions appear in **NEEDS YOU** until acknowledged with `a` or superseded by a newer run. Codex approval and input requests continue through the existing session queue.
+
+```bash
+aw recurring manual inventory-review 2027-01-04 7 "Review replenishment quantities" --mission <mission-id>
+aw recurring scheduled <automation-id> --mission <mission-id>
+aw recurring complete inventory-review --url https://example.com/evidence
+aw recurring --json
+```
+
+Use the first due date and the interval in days for manual work. Add `--subtask "<text>"` to link to a subtask, or `--dedicated` to show a mission devoted to the routine only under **RECURRING** in the outline. Run the same registration command with the same id to update its details. The work service owns `recurring.md` and records changes in its normal undo history.
+
+Scheduled items read the local Codex scheduler database with `sqlite3` in read-only mode. Codex keeps the prompt and cadence. Standalone scheduled runs link to their individual chats. Heartbeat history is available when the local run records can be attributed to one schedule on a chat and matched to its transcript. A completed heartbeat means the Codex turn ended, and its chat holds the outcome. Missing scheduler or transcript data shows as unavailable or as an empty history.
+
 ## Emacs
 
 Load `emacs/` and bind the outline; the work root defaults to the one `aw` uses (`$AGENTIC_WORK_ROOT` or `~/.config/agentic-work/root`):

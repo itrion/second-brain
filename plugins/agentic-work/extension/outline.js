@@ -105,6 +105,10 @@ const showTitle = (it) => {
 };
 const sessionMatches = (s, f) => !f || (f.kind === "needs" ? ATTN.includes(s.status) : f.kind === "text" ? [s.title, ...(s.aliases || [])].join("\n").toLowerCase().includes(String(f.value).toLowerCase()) : false);
 
+const runDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const displayDate = (date) => typeof date === "number" ? runDate.format(date) : date;
+const threadLink = (thread) => ({ kind: "web", label: "Codex session", url: `codex://threads/${thread}` });
+
 // ---------------------------------------------------------------- render
 // open: Map missionId -> bool; subOpen: Map subKey -> bool. Missing entries use defaultFold
 // (Alt+1..4, Shift+TAB cycles): 0 all folded; 1 missions open with Sessions, Subtasks folded;
@@ -112,6 +116,7 @@ const sessionMatches = (s, f) => !f || (f.kind === "needs" ? ATTN.includes(s.sta
 function render(snap, {
   now = Date.now(), open = new Map(), subOpen = new Map(), defaultFold = 0,
   showDone = false, showOthers = false, showArchived = false, filter = null,
+  showRecurring = false, openRecurring = new Map(),
   attnOpen = new Map(), showAllAttention = false, pending = 0, sortByState = false,
 } = {}) {
   const lines = [];
@@ -137,8 +142,18 @@ function render(snap, {
   ].filter((it) => itemMatches(it, filter));
   const order = (group) => group.sort(byOrder);
   const byState = (a, b) => SECTION_ORDER.indexOf(a.state) - SECTION_ORDER.indexOf(b.state);
-  const active = order(items.filter((i) => !CLOSED.includes(i.state)));
+  const routines = snap.recurring || [];
+  const dedicated = new Set(routines.filter((r) => r.dedicated === "true").map((r) => r.mission));
+  const active = order(items.filter((i) => !CLOSED.includes(i.state) && (i.kind !== "mission" || !dedicated.has(i.id))));
   if (sortByState) active.sort(byState); // stable: his own order inside each state
+  const visibleRoutines = routines.filter((r) => {
+    if (!filter) return true;
+    if (filter.kind === "text" && r.title.toLowerCase().includes(String(filter.value || "").toLowerCase())) return true;
+    if (filter.kind === "needs" && (r.due || r.review)) return true;
+    const mission = missionsById.get(r.mission);
+    return !!mission && itemMatches(mission, filter);
+  });
+  const reviews = visibleRoutines.filter((r) => r.review);
 
   const sessLine = (x, indent, width, ref, mark = "") => push(`${indent}${mark}${pad(x.archived ? "archived" : word(x.status), 8)} ${pad(x.title || x.id, width)} ${x.provider}${x.lastActivity ? ` · ${ago(x.lastActivity, now)}` : ""}`, ref);
 
@@ -227,7 +242,7 @@ function render(snap, {
   // Sessions of one mission share a line ("1 approve · 2 answer"); TAB opens it. At most
   // ATTN_CAP lines show; the rest wait behind "N more". Only a text filter narrows it.
   const attention = snap.attention.map((a) => sessionsById.get(a.id)).filter((s) => s && (filter?.kind !== "text" || sessionMatches(s, filter)));
-  push(`NEEDS YOU (${attention.length})`);
+  push(`NEEDS YOU (${attention.length + reviews.length})`);
   const groups = [];
   const byMission = new Map();
   for (const s of attention) {
@@ -258,12 +273,49 @@ function render(snap, {
     push(`  ${open ? "▾" : "▸"} ${pad(g.mission ? showTitle(g.mission) : g.mid, 44)} ${counts}`, { kind: "attn-group", id: g.mid, head: true, sessions: g.sessions.map((x) => ({ provider: x.provider, id: x.id })) });
     if (open) g.sessions.forEach((s) => push(single(s, "      ", false), { kind: "session", id: s.id, provider: s.provider, queue: true, group: g.mid }));
   }
-  if (groups.length > ATTN_CAP) push(`  ${showAllAttention ? "▾ show fewer" : `▸ ${groups.length - ATTN_CAP} more`}`, { kind: "toggle", which: "attn" });
+  const shownReviews = showAllAttention ? reviews : reviews.slice(0, Math.max(0, ATTN_CAP - shown.length));
+  for (const r of shownReviews) {
+    const review = r.review;
+    const ref = { kind: "recurring-review", id: r.id, run: review.id, thread: review.thread, head: true };
+    const links = review.thread ? [threadLink(review.thread)] : [];
+    push(...withLinks(`    review   ${r.title}  ·  ${review.status} ${displayDate(review.at)}`, ref, links));
+  }
+  const needsCount = groups.length + reviews.length;
+  if (needsCount > ATTN_CAP) push(`  ${showAllAttention ? "▾ show fewer" : `▸ ${needsCount - ATTN_CAP} more`}`, { kind: "toggle", which: "attn" });
   push("");
 
   // 3. One list of open work: missions, then inbox lines, in his order (or sorted by state).
   active.forEach((it) => item(it, "", "active"));
   if (active.length && lines[lines.length - 1] !== "") push("");
+  if (visibleRoutines.length) {
+    const due = visibleRoutines.filter((r) => r.due).length;
+    const counts = [due ? `${due} due` : "", reviews.length ? `${reviews.length} to review` : ""].filter(Boolean).join(" · ");
+    push(`${showRecurring ? "▾" : "▸"} RECURRING${counts ? ` (${counts})` : ""}`, { kind: "toggle", which: "recurring" });
+    if (showRecurring) for (const r of visibleRoutines) {
+      const manual = r.kind === "manual";
+      const isOpen = openRecurring.get(r.id);
+      const state = { unavailable: "UNKNOWN", interrupted: "ABORTED" }[r.status] || r.status?.toUpperCase();
+      const status = manual ? (r.due ? "DUE" : "NEXT") : state;
+      const next = r.next ? `  ·  ${manual && r.due ? "due" : "next"} ${displayDate(r.next)}` : "";
+      const last = r.runs[0] && !manual ? `  ·  last ${displayDate(r.runs[0].at)}` : "";
+      const mission = missionsById.get(r.mission);
+      const links = r.thread ? [threadLink(r.thread)] : [];
+      if (mission?.file) links.unshift({ kind: "note", label: "Mission", path: mission.file });
+      push(...withLinks(`  ${isOpen ? "▾" : "▸"} ${pad(status, KW_W)} ${pad(manual ? "You" : "Codex", 5)} ${r.title}${last}${next}`,
+        { kind: "recurring", id: r.id, head: true, mission: mission?.id, subText: r.subtask, thread: r.thread, due: r.due ? r.next : null, under: "recurring" },
+        links));
+      if (!isOpen) continue;
+      if (!r.runs.length) push("    No recorded occurrences");
+      for (const run of r.runs) {
+        const runLinks = run.thread ? [threadLink(run.thread)] : [];
+        if (run.url) runLinks.push({ kind: "web", label: "Completion evidence", url: run.url });
+        push(...withLinks(`    ${displayDate(run.at)}  ${run.status}`,
+          { kind: "recurring-run", id: `${r.id}:${run.id}`, routineId: r.id, thread: run.thread, url: run.url, dim: true },
+          runLinks));
+      }
+    }
+    push("");
+  }
   // DONE / WONT: one foldable line; inside, missions open and navigate like the others.
   const closedItems = order(items.filter((i) => CLOSED.includes(i.state)));
   if (closedItems.length) {
@@ -303,6 +355,7 @@ const isHeading = (r) => !!r && (r.head || r.kind === "toggle");
 function parentIndex(refs, i) {
   const r = refs[i];
   if (!r) return -1;
+  if (r.routineId) return refs.findIndex((x) => x?.kind === "recurring" && x.id === r.routineId);
   if (r.kind === "session" && r.queue && r.group) return refs.findIndex((x) => x && x.kind === "attn-group" && x.id === r.group);
   if (r.kind === "session" && r.parentSub) return refs.findIndex((x) => x && x.kind === "mission" && x.id === r.parent && x.subText === r.parentSub);
   // A nested subtask (or its why-line) -> its parent subtask; a why-line of a top one -> that subtask.

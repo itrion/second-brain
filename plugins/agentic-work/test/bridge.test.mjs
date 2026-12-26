@@ -33,4 +33,20 @@ test("bridge: an editor on stdio gets the shared outline, makes changes and hear
   r = await ed.request("work/outline", { open: { [id]: true }, defaultFold: 2 });
   assert.match(r.text, /Fold levels/);
   assert.equal(r.refs.length, r.text.replace(/\n$/, "").split("\n").length);
+
+  const firstDue = "2026-01-05";
+  await ed.request("work/setRecurring", { id: "stock", kind: "manual", title: "Review stock", firstDue, every: 7, mission: id });
+  r = await ed.request("work/outline", {});
+  assert.match(r.text, /▸ RECURRING \(1 due\)/);
+  assert.doesNotMatch(r.text, /Review stock/);
+  r = await ed.request("work/outline", { showRecurring: true });
+  const routine = r.refs.find((ref) => ref?.kind === "recurring");
+  assert.equal(routine.due, firstDue);
+  assert.equal(routine.mission, id);
+  await ed.request("work/completeRecurring", { id: routine.id, due: routine.due });
+  await ed.request("work/completeRecurring", { id: routine.id, due: routine.due }); // retry
+  r = await ed.request("work/outline", { showRecurring: true, openRecurring: { stock: true } });
+  assert.match(r.text, /NEXT +You +Review stock/);
+  assert.equal(r.refs.filter((ref) => ref?.kind === "recurring-run").length, 1);
+  assert.equal((await ed.request("work/snapshot", {})).missions[0].state, "INBOX");
 });

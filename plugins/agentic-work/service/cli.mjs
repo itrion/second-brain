@@ -26,6 +26,11 @@ const HELP = `aw — update Johan's work items (missions and inbox)
   aw check <mission> <text…> [--undo]   mark DONE (or open again) the subtask containing <text>
   aw note <mission> <name.md> [file]    write a note in the mission folder (content from file or stdin)
   aw capture <text…>                    capture a small item in the inbox
+  aw recurring                          list recurring items (add --json for recent runs)
+  aw recurring manual <id> <first-date> <days> <title…>
+  aw recurring scheduled <automation-id> [title…]
+                                        Optional: --mission <id> [--subtask <text>] or --mission <id> --dedicated
+  aw recurring complete <id> [--url <evidence>]
   aw history [mission]                  recent changes (newest first) with their version ids
   aw undo [--version <id>]              undo your latest change (again: one further back), or one specific change
   aw redo                               redo your latest undo
@@ -44,8 +49,8 @@ const flags = {};
 const pos = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
-  if (a === "--json" || a === "--all" || a === "--undo" || a === "-h" || a === "--help") flags[a.replace(/^-+/, "")] = true;
-  else if (["--root", "--provider", "--session", "-p", "--subtask", "--url", "--jira", "--version"].includes(a)) flags[a.replace(/^-+/, "")] = argv[++i];
+  if (["--json", "--all", "--undo", "--dedicated", "-h", "--help"].includes(a)) flags[a.replace(/^-+/, "")] = true;
+  else if (["--root", "--provider", "--session", "-p", "--subtask", "--url", "--jira", "--version", "--mission"].includes(a)) flags[a.replace(/^-+/, "")] = argv[++i];
   else pos.push(a);
 }
 const die = (msg, code = 2) => { process.stderr.write(`aw: ${msg}\n`); process.exit(code); };
@@ -153,6 +158,32 @@ const COMMANDS = {
   capture: async () => {
     need(1, "capture <text…>");
     return tools.work_capture({ title: text(0), ...me });
+  },
+  recurring: async () => {
+    const [action, id, firstDue, every] = rest;
+    const conn = await svc();
+    const actor = me.session_id ? `${me.provider || clientName}:${me.session_id.slice(0, 8)}` : clientName;
+    if (action === "manual" || action === "scheduled") {
+      need(action === "manual" ? 5 : 2, "recurring manual <id> <first-date> <days> <title…> | recurring scheduled <automation-id> [title…]");
+      if (flags.subtask && !flags.mission) die("--subtask needs --mission");
+      return conn.request("work/setRecurring", {
+        id, kind: action, title: text(action === "manual" ? 4 : 2),
+        firstDue: action === "manual" ? firstDue : undefined, every,
+        mission: flags.mission, subtask: flags.subtask, dedicated: !!flags.dedicated, actor,
+      });
+    }
+    if (action && action !== "complete") die(`unknown recurring command ${action}`);
+    const { recurring = [] } = await conn.request("work/snapshot", {});
+    if (action === "complete") {
+      const item = recurring.find((r) => r.id === id && r.kind === "manual");
+      if (!item?.due) die("select a manual routine that is due");
+      return conn.request("work/completeRecurring", { id, due: item.next, url: flags.url, actor });
+    }
+    if (flags.json) return recurring;
+    return recurring.map((r) => {
+      const next = typeof r.next === "number" ? new Date(r.next).toLocaleString() : r.next;
+      return `${r.id}  ${r.kind === "manual" ? (r.due ? "due" : "upcoming") : r.status}  ${r.title}${next ? `  ·  next ${next}` : ""}`;
+    }).join("\n") || "no recurring items";
   },
 };
 

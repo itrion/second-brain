@@ -27,8 +27,10 @@ const isSub = (r) => r?.kind === "mission" && typeof r.sub === "number";
 
 let conn, root, snap = { missions: [], inbox: [], sessions: [], attention: [] };
 let outlineRefs = [], showDone = false, showOthers = false, showArchived = false, statusItem;
+let showRecurring = false;
 // Outline view state (per window, not persisted): folding, sort and filter.
 const openMissions = new Map(), openSubs = new Map();
+const openRecurring = new Map();
 let defaultFold = 0, filterBy = null, sortByState = false;
 const attnOpen = new Map();
 let showAllAttention = false;
@@ -158,11 +160,11 @@ async function applyEdit({ edit }) {
 }
 
 // ------------------------------------------------------------------ views
-const outlineOpts = (extra = {}) => ({ showDone, open: openMissions, subOpen: openSubs, defaultFold, showOthers, showArchived, filter: filterBy, attnOpen, showAllAttention, pending: pendingNew, sortByState, ...extra });
+const outlineOpts = (extra = {}) => ({ showDone, open: openMissions, subOpen: openSubs, defaultFold, showOthers, showArchived, showRecurring, openRecurring, filter: filterBy, attnOpen, showAllAttention, pending: pendingNew, sortByState, ...extra });
 // Session lines (NEEDS YOU, other sessions, a mission's sessions) come and go on their own; those
 // are the only changes held back while you are in the outline. Work changes (missions, inbox,
 // subtasks, states, order), from you, an agent or another editor, always redraw at once.
-const SESSION_KINDS = new Set(["session", "attn-group", "needs"]);
+const SESSION_KINDS = new Set(["session", "attn-group", "needs", "recurring-run", "recurring-review"]);
 const workShape = (s) => render(s, outlineOpts({ pending: 0 })).refs.filter((r) => r && !SESSION_KINDS.has(r.kind)).map((r) => `${r.kind}:${r.id ?? r.key ?? r.which ?? ""}:${r.subText ?? ""}`).join("|");
 const shape = (s) => render(s, outlineOpts({ pending: 0 })).refs.map((r) => (r ? `${r.kind}:${r.id ?? r.key ?? r.which ?? ""}:${r.subText ?? ""}:${r.group ?? ""}:${r.parentSub ?? ""}` : "-")).join("|");
 function applyPending() {
@@ -184,9 +186,9 @@ function update(next) {
   }
   changeEmitter.fire(OUTLINE_URI);
   board.update(snap);
-  const n = snap.attention.length;
+  const n = snap.attention.length + (snap.recurring || []).filter((r) => r.review).length;
   statusItem.text = n ? `$(bell-dot) ${n}` : "$(checklist)";
-  statusItem.tooltip = n ? `${n} session(s) waiting on you` : "Agentic Work";
+  statusItem.tooltip = n ? `${n} item(s) need your attention` : "Agentic Work";
   statusItem.backgroundColor = n ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined;
   // No pop-ups: the status bar count and NEEDS YOU are the attention signal.
 }
@@ -254,7 +256,7 @@ function resolveKind(l, missionId) {
     case "teams": return { icon: LINK_ICON.teams, label: "Teams message", detail: "", url: l.url };
     case "github": return { icon: LINK_ICON.github, label: l.path ? l.path.replace(/^(actions\/runs\/\d+).*/, "$1").slice(0, 50) : short(l.repo), detail: l.path ? short(l.repo) : "GitHub", url: l.url };
     case "note": return { icon: LINK_ICON.note, label: l.label || l.path, detail: "note", file: missionId && !/^\//.test(l.path) ? path.join(root, "missions", missionId, l.path) : l.path };
-    default: return { icon: LINK_ICON.web, label: l.host || l.url, detail: "", url: l.url };
+    default: return { icon: LINK_ICON.web, label: l.label || l.host || l.url, detail: "", url: l.url };
   }
 }
 const linksOf = (r) => (r?.links || []).map((l) => resolveLink(l, r.kind === "mission" ? r.id : null));
@@ -440,6 +442,12 @@ const commands = {
     const r = currentRef();
     if (!r) return;
     if (r.kind === "toggle") return toggleSection(r.which);
+    if (r.kind === "recurring" || r.routineId) {
+      const id = r.routineId || r.id;
+      openRecurring.set(id, !openRecurring.get(id));
+      const subText = snap.recurring?.find((x) => x.id === id)?.subtask;
+      return rerender({ kind: "recurring", id, head: true, subText });
+    }
     if (r.kind === "attn-group") { attnOpen.set(r.id, !attnOpen.get(r.id)); return rerender(r); }
     if (r.kind === "session" && r.queue && r.group) { attnOpen.set(r.group, false); return rerender({ kind: "attn-group", id: r.group, head: true }); }
     if (r.kind === "mission" && r.head) {
@@ -571,6 +579,10 @@ const commands = {
     if (r.kind === "toggle") return toggleSection(r.which);
     if (r.kind === "attn-group") return commands.cycleFold();
     if (r.kind === "session" && !(ref && ref.detail)) return openInApp(r);
+    if (r.kind === "recurring" && r.mission) return commands.open({ kind: "mission", id: r.mission, subText: r.subText });
+    if (r.thread) return openInApp({ provider: "codex", id: r.thread });
+    if (r.kind === "recurring-run" && r.url) return vscode.env.openExternal(vscode.Uri.parse(r.url));
+    if (r.kind === "recurring") return vscode.window.showTextDocument(vscode.Uri.file(path.join(root, "recurring.md")));
     if (r.kind === "mission") {
       const ed = await vscode.window.showTextDocument(vscode.Uri.file(path.join(root, "missions", r.id, "mission.md")));
       // On a subtask line, land on that subtask in the file.
@@ -781,6 +793,7 @@ const commands = {
     const r = currentRef();
     if (r?.kind === "attn-group") { for (const x of r.sessions) await call("work/ackSession", x); return; }
     if (!need(["session", "mission"])) return;
+    if (r.kind === "recurring-review") return call("work/reviewRecurring", { id: r.id, run: r.run });
     if (r.kind === "session") return call("work/ackSession", { provider: r.provider, id: r.id });
     const m = snap.missions.find((x) => x.id === r.id);
     for (const s of m.sessions.filter((x) => ["unread", "needs-input", "needs-approval"].includes(x.status))) await call("work/ackSession", { provider: s.provider, id: s.id });
@@ -875,6 +888,10 @@ const commands = {
     if (!ed) return;
     if (ed.document.uri.toString() === OUTLINE_URI.toString()) {
       const r = currentRef();
+      if (r?.kind === "recurring") {
+        if (r.due) return call("work/completeRecurring", { id: r.id, due: r.due });
+        return vscode.window.setStatusBarMessage("Agentic Work: no manual occurrence is due on this line", 2500);
+      }
       if (r?.sub === undefined) return vscode.window.setStatusBarMessage("Agentic Work: put the cursor on a subtask (TAB shows them)", 2500);
       return call("work/update", { target: { kind: "mission", id: r.id }, op: { type: "checkSubtask", text: r.subText, done: !r.subDone } });
     }
@@ -929,6 +946,7 @@ async function openSessionHere(msg) {
 // ------------------------------------------------------------------ sections, menus, Ctrl+C prefix
 function toggleSection(which) {
   if (which === "done") showDone = !showDone;
+  else if (which === "recurring") showRecurring = !showRecurring;
   else if (which === "others") showOthers = !showOthers;
   else if (which === "archived") showArchived = !showArchived;
   else if (which === "attn") showAllAttention = !showAllAttention;
@@ -975,7 +993,7 @@ const MENU = [
   { key: "s", label: "add subtask", ctx: ["work"], run: () => commands.subtask() },
   { key: "f", label: "filter…", ctx: ["outline"], run: () => commands.filterMenu() },
   { key: "t", label: "state…", ctx: ["outline", "work"], run: () => commands.setState() },
-  { key: "ctrl+c", label: "tick subtask", ctx: ["outline", "work"], run: () => commands.toggleCheckbox() },
+  { key: "ctrl+c", label: "tick subtask or due routine", ctx: ["outline", "work"], run: () => commands.toggleCheckbox() },
   { key: "ctrl+t", label: "state…", ctx: ["work"], hidden: true, run: () => commands.setState() },
   { key: "o", label: "open link…", ctx: ["outline", "work"], run: () => commands.openLinks() },
   { key: "l", label: "link session", ctx: ["outline"], run: () => commands.link() },

@@ -15,9 +15,9 @@ import {
   offsetToPos, slugify, ACTIVE_STATES,
 } from "./core.mjs";
 import { deriveStatus, publicSession, ATTENTION } from "./sessions.mjs";
+import { CodexSchedules, localDate, manualOccurrence, parseRecurring, recurringEdit, routineDefinition, scheduledOccurrence } from "./recurring.mjs";
 
 const DATED = /^\d{4}-\d{2}-\d{2}-/;
-const localDate = (ms = Date.now()) => { const d = new Date(ms); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const RECENT_UNLINKED_MS = 7 * 86400000;
 
@@ -27,9 +27,11 @@ export class WorkStore extends EventEmitter {
     this.root = path.resolve(root);
     this.missionsDir = path.join(this.root, "missions");
     this.inboxFile = path.join(this.root, "inbox.md");
+    this.recurringFile = path.join(this.root, "recurring.md");
     this.changesFile = path.join(this.root, ".changes.jsonl");
     this.stateFile = path.join(stateDir, "state.json");
     this.sessions = sessions;
+    this.schedules = new CodexSchedules(sessions.home || process.env.HOME);
     this.open = new Map(); // uri -> { text, version, conn }
     this.locks = new Map(); // file -> promise chain
     this.ownWrites = new Map(); // file -> content we just wrote (to ignore our own watcher events)
@@ -374,6 +376,59 @@ export class WorkStore extends EventEmitter {
     return { file };
   }
 
+  setRecurring(input, actor) {
+    const mission = input.mission ? this.findMission(input.mission).dir : undefined;
+    const subtask = input.subtask ? this.resolveSubtask(mission, input.subtask) : undefined;
+    const schedule = input.kind === "scheduled" ? this.schedules.read().schedules.find((s) => s.id === input.id) : null;
+    const item = routineDefinition(input, mission, subtask, schedule);
+    return this.change(this.recurringFile, (text) => {
+      const { routines } = parseRecurring(text);
+      const existing = routines.find((r) => r.id === item.id);
+      if (existing && existing.kind !== item.kind) throw new Error("this recurring item id already tracks a different kind of work");
+      if (existing?.reviewed) item.reviewed = existing.reviewed;
+      const next = existing ? routines.map((r) => r.id === item.id ? item : r) : [...routines, item];
+      return recurringEdit(text, { routines: next });
+    }, { actor, kind: "setRecurring", target: item.id });
+  }
+
+  completeRecurring({ id, due, url }, actor) {
+    if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw new Error("use an HTTP or HTTPS link for completion evidence");
+    const on = localDate();
+    return this.change(this.recurringFile, (text) => {
+      const { routines, completions } = parseRecurring(text);
+      const item = routines.find((r) => r.id === id && r.kind === "manual");
+      if (!item) throw new Error("manual routine not found");
+      const occurrence = manualOccurrence(item, completions, on);
+      if (completions.some((r) => r.routine === id && r.due === due)) return [];
+      if (!occurrence?.due || due !== occurrence.next) throw new Error("the selected occurrence is no longer due");
+      return recurringEdit(text, { completions: [...completions, { routine: id, due, on, url }] });
+    }, { actor, kind: "completeRecurring", target: id });
+  }
+
+  reviewRecurring({ id, run }, actor) {
+    if (typeof run !== "string" || !run || /[\r\n]/.test(run)) throw new Error("select a scheduled run to acknowledge");
+    return this.change(this.recurringFile, (text) => {
+      const { routines } = parseRecurring(text);
+      const item = routines.find((r) => r.id === id && r.kind === "scheduled");
+      if (!item) throw new Error("scheduled routine not found");
+      if (item.reviewed === run) return [];
+      const info = scheduledOccurrence(item, this.schedules.read(), this.sessions);
+      if (info.review?.id !== run) throw new Error("the selected run no longer needs review");
+      return recurringEdit(text, { routines: routines.map((r) => r.id === id ? { ...r, reviewed: run } : r) });
+    }, { actor, kind: "reviewRecurring", target: id });
+  }
+
+  recurringSnapshot(now) {
+    const { routines, completions } = parseRecurring(this.readText(this.recurringFile));
+    const schedules = routines.some((r) => r.kind === "scheduled") ? this.schedules.read(now) : null;
+    return routines.flatMap((item) => {
+      const info = item.kind === "manual"
+        ? manualOccurrence(item, completions, localDate(now))
+        : item.kind === "scheduled" && scheduledOccurrence(item, schedules, this.sessions);
+      return info ? [{ ...item, ...info }] : [];
+    });
+  }
+
   async ackSession(provider, id, actor = "human") {
     const linked = this.missions.filter((m) => m.sessions.some((s) => s.id === id));
     for (const m of linked) await this.updateMission(m.dir, { type: "ackSession", sessionId: id }, actor);
@@ -522,6 +577,7 @@ export class WorkStore extends EventEmitter {
       root: this.root,
       generatedAt: new Date(now).toISOString(),
       missions,
+      recurring: this.recurringSnapshot(now),
       inbox: this.inbox.map(({ file, ...i }) => i),
       sessions,
       attention: attention.map((s) => ({ provider: s.provider, id: s.id })),

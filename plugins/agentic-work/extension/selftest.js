@@ -250,6 +250,21 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     }
     step("linkMarkerAndHover", !!markLine && /↗ 1$/.test(outline.document.lineAt(markLine - 1).text) && hoverText.includes("PR 3021") && hoverText.includes("git-pull-request"), { markLine, hoverText: hoverText.slice(0, 200) });
 
+    // A routine gets one folded heading and can be completed using the normal outline chord.
+    await call("work/setRecurring", { id: "stock", kind: "manual", title: "Review stock", firstDue: "2026-01-05", every: 7 });
+    await commands.openOutline();
+    await commands.refresh();
+    const recurringFolded = await until(() => /▸ RECURRING \(1 due\)/.test(outline.document.getText()));
+    await cursorOn((r) => r.kind === "toggle" && r.which === "recurring");
+    await commands.cycleFold();
+    await cursorOn((r) => r.kind === "recurring" && r.id === "stock");
+    await commands.toggleCheckbox();
+    const recurringComplete = await until(() => /NEXT +You +Review stock/.test(outline.document.getText()));
+    await cursorOn((r) => r.kind === "recurring" && r.id === "stock");
+    await commands.cycleFold();
+    const recurringHistory = await until(() => getRefs().some((r) => r?.kind === "recurring-run" && r.routineId === "stock"));
+    step("recurringOutline", recurringFolded && recurringComplete && recurringHistory);
+
     // 8. Board opens with the mission in the FOLLOWING column.
     board.open(getSnap());
     const cards = board.cards(getSnap());

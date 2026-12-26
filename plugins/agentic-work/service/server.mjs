@@ -108,10 +108,14 @@ const server = net.createServer((sock) => {
   conn.onRequest("work/outline", (p = {}) => outline.render(store.snapshot(), {
     open: asMap(p.open), subOpen: asMap(p.subOpen), attnOpen: asMap(p.attnOpen),
     defaultFold: p.defaultFold || 0, showDone: !!p.showDone, showOthers: !!p.showOthers,
-    showArchived: !!p.showArchived, showAllAttention: !!p.showAllAttention, sortByState: !!p.sortByState, filter: p.filter || null,
+    showArchived: !!p.showArchived, showRecurring: !!p.showRecurring, openRecurring: asMap(p.openRecurring),
+    showAllAttention: !!p.showAllAttention, sortByState: !!p.sortByState, filter: p.filter || null,
   }));
   const who = (p) => p?.actor || actor;
   conn.onRequest("work/update", (p) => store.update(p.target, p.op, who(p)));
+  conn.onRequest("work/setRecurring", (p) => store.setRecurring(p, who(p)));
+  conn.onRequest("work/completeRecurring", (p) => store.completeRecurring(p, who(p)));
+  conn.onRequest("work/reviewRecurring", (p) => store.reviewRecurring(p, who(p)));
   conn.onRequest("work/datePrefixFolders", (p) => store.datePrefixFolders(who(p)));
   conn.onRequest("work/addLink", (p) => store.addLink(p.mission, p.url, p.subtask, who(p)));
   conn.onRequest("work/capture", (p) => store.capture(p, who(p)));

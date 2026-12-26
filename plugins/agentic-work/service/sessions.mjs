@@ -155,6 +155,13 @@ function codexLine(s, o) {
     const text = (p.content || []).map((c) => c.text).find(isTitleText);
     if (text && !s.title) s.title = clip(text);
   } else if (o.type === "event_msg") {
+    if (p.type === "task_started" && p.turn_id && p.turn_attribution?.turn_trigger === "automation_heartbeat_scheduled") {
+      s.heartbeatTurns ||= new Map();
+      s.heartbeatTurns.set(p.turn_id, { at: t, status: "running" });
+    }
+    const heartbeat = s.heartbeatTurns?.get(p.turn_id);
+    if (heartbeat && p.type === "task_complete") Object.assign(heartbeat, { at: t, status: "completed" });
+    if (heartbeat && p.type === "turn_aborted") Object.assign(heartbeat, { at: t, status: "interrupted" });
     if (p.type === "task_started") { s.turnStartedAt = t; s.inputSince = 0; }
     else if (p.type === "task_complete") { s.turnEndedAt = t; s.lastMessage = clip(p.last_agent_message, 160); s.asks = asksQuestion(p.last_agent_message); s.approvalSince = 0; }
     else if (p.type === "turn_aborted") { s.turnEndedAt = t; s.approvalSince = 0; }
