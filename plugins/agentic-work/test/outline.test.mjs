@@ -97,12 +97,15 @@ test("outline: hand-set order inside each section; filters narrow items and show
   r = o.render(s, { now });
   assert.ok(lineOf(r, (x) => x.head && x.id === "pay") < lineOf(r, (x) => x.head && x.id === "aws"), "lower order goes first");
   assert.doesNotMatch(r.text, /^(INPROGRESS|BLOCKED|INBOX) \(\d+\)$/m, "no state sections");
-  // S: sorted by attention, his own order inside each state; the header says so.
+  // State order starts on, and S can return to the manual order.
   const b = snap(); b.missions[1].state = "BLOCKED"; b.inbox[0].state = "FOLLOWING";
-  r = o.render(b, { now, sortByState: true });
+  r = o.render(b, { now });
   const at = (pred) => lineOf(r, pred);
   assert.ok(at((x) => x.head && x.id === "pay") < at((x) => x.kind === "inbox") && at((x) => x.kind === "inbox") < at((x) => x.head && x.id === "aws"));
   assert.match(r.text.split("\n")[0], /sorted: state/);
+  r = o.render(b, { now, sortByState: false });
+  assert.ok(at((x) => x.head && x.id === "aws") < at((x) => x.head && x.id === "pay") && at((x) => x.head && x.id === "pay") < at((x) => x.kind === "inbox"));
+  assert.doesNotMatch(r.text.split("\n")[0], /sorted: state/);
   r = o.render(snap(), { now, filter: { kind: "text", value: "json" } });
   assert.match(r.text.split("\n")[0], /filter: "json"/);
   assert.ok(r.text.includes("Markdown json blocks") && !r.text.includes("Agentic work system"));
@@ -121,7 +124,7 @@ test("outline: a BLOCKED mission shows why under its title once open (TAB), not 
   const head = lineOf(r, (x) => x.head && x.id === "pay");
   const lines = r.text.split("\n");
   assert.match(lines[head], /^▾ BLOCKED {4}Markdown json blocks/);
-  assert.ok(head > lineOf(r, (x) => x.head && x.id === "aws"), "a state change keeps the row where it was");
+  assert.ok(head < lineOf(r, (x) => x.head && x.id === "aws"), "default state order places BLOCKED above INPROGRESS");
   assert.equal(lines[head + 1], " ".repeat(13) + "blocked by: waiting on DNS fix");
   assert.equal(o.parentIndex(r.refs, head + 1), head);
 });

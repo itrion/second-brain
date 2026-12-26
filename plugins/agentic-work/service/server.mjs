@@ -109,7 +109,7 @@ const server = net.createServer((sock) => {
     open: asMap(p.open), subOpen: asMap(p.subOpen), attnOpen: asMap(p.attnOpen),
     defaultFold: p.defaultFold || 0, showDone: !!p.showDone, showOthers: !!p.showOthers,
     showArchived: !!p.showArchived, showRecurring: !!p.showRecurring, openRecurring: asMap(p.openRecurring),
-    showAllAttention: !!p.showAllAttention, sortByState: !!p.sortByState, filter: p.filter || null,
+    showAllAttention: !!p.showAllAttention, sortByState: p.sortByState, filter: p.filter || null,
   }));
   const who = (p) => p?.actor || actor;
   conn.onRequest("work/update", (p) => store.update(p.target, p.op, who(p)));

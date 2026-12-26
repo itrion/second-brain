@@ -108,7 +108,7 @@ Defaults to the one `aw' uses ($AGENTIC_WORK_ROOT or ~/.config/agentic-work/root
 (defvar agentic-work--show-others nil)
 (defvar agentic-work--show-archived nil)
 (defvar agentic-work--show-all-attention nil)
-(defvar agentic-work--sort-by-state nil)
+(defvar agentic-work--sort-by-state t "Whether the outline shows open work in state order.")
 (defvar agentic-work--filter nil "nil or a plist (:kind \"state\" :value \"BLOCKED\").")
 (defvar agentic-work--pin nil "Identity of the row the cursor should land on after the next render.")
 (defvar agentic-work--render-timer nil)

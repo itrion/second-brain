@@ -27,10 +27,12 @@ test("bridge: an editor on stdio gets the shared outline, makes changes and hear
 
   // Folded by default; the client's fold state opens it.
   let r = await ed.request("work/outline", {});
+  assert.match(r.text.split("\n")[0], /sorted: state/);
   assert.match(r.text, /▸ INBOX +Emacs client/);
   const head = r.refs.findIndex((x) => x?.id === id && x.head);
   assert.ok(head > 0);
-  r = await ed.request("work/outline", { open: { [id]: true }, defaultFold: 2 });
+  r = await ed.request("work/outline", { open: { [id]: true }, defaultFold: 2, sortByState: false });
+  assert.doesNotMatch(r.text.split("\n")[0], /sorted: state/);
   assert.match(r.text, /Fold levels/);
   assert.equal(r.refs.length, r.text.replace(/\n$/, "").split("\n").length);
 

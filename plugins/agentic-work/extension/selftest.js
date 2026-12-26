@@ -38,6 +38,7 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     const outline = await until(() => vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === OUTLINE_URI.toString()));
     await until(() => getSnap().sessions.length);
     step("outlineOpens", outline && outline.document.languageId === "agentic-outline" && outline.document.getText().includes("NEEDS YOU (1)"), outline?.document.getText().split("\n").slice(3, 5).join(" | "));
+    step("defaultStateOrder", outline?.document.lineAt(0).text.includes("sorted: state"));
 
     // 2. An agent captures an inbox item; it appears in the outline.
     await tool("work_capture", { title: "Fix json block ABC-436412" });
@@ -223,10 +224,10 @@ async function run({ vscode, root, commands, call, board, getSnap, getRefs, OUTL
     await vscode.window.showTextDocument(outline.document, outline.viewColumn);
     commands.prefix();
     await vscode.commands.executeCommand("agenticWork.subtask");
-    const sortedFast = await until(() => outline.document.lineAt(0).text.includes("sorted: state"), 3000);
+    const unsortedFast = await until(() => !outline.document.lineAt(0).text.includes("sorted: state"), 3000);
     commands.prefix();
     await vscode.commands.executeCommand("agenticWork.subtask");
-    const unsortedFast = await until(() => !outline.document.lineAt(0).text.includes("sorted: state"), 3000);
+    const sortedFast = await until(() => outline.document.lineAt(0).text.includes("sorted: state"), 3000);
     const wf = await vscode.workspace.openTextDocument(file);
     await vscode.window.showTextDocument(wf);
     const beforeType = wf.getText();

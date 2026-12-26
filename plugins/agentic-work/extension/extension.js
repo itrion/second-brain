@@ -6,7 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
-const { render, sameRef, parentIndex, nextHeading, subKey, MORE_DONE, SUBTASKS, HELP, SECTION_ORDER, STATUS_WORD, STATUS_LABEL, ATTN } = require("./outline");
+const { render, sameRef, parentIndex, nextHeading, subKey, MORE_DONE, SUBTASKS, HELP, SECTION_ORDER, DEFAULT_SORT_BY_STATE, STATUS_WORD, STATUS_LABEL, ATTN } = require("./outline");
 const board = require("./board");
 
 const SCHEME = "agentic-work";
@@ -31,7 +31,7 @@ let showRecurring = false;
 // Outline view state (per window, not persisted): folding, sort and filter.
 const openMissions = new Map(), openSubs = new Map();
 const openRecurring = new Map();
-let defaultFold = 0, filterBy = null, sortByState = false;
+let defaultFold = 0, filterBy = null, sortByState = DEFAULT_SORT_BY_STATE;
 const attnOpen = new Map();
 let showAllAttention = false;
 // What the outline shows. Updates that only change words in place apply at once; ones that add

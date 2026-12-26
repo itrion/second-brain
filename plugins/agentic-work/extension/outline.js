@@ -18,9 +18,10 @@
 // col 0 fold mark (or "-" for inbox), col 2 title. There is no priority: order is set by hand
 // (Shift+↑/↓) and the top of a section is the most important.
 
-// Attention order: what needs Johan most comes first. One list in his own order by default;
-// S sorts it by this order (his order inside each state). DONE / WONT fold away at the bottom.
+// The outline starts sorted by state, with Johan's order inside each state. S switches
+// to his manual order. DONE / WONT fold away at the bottom.
 const SECTION_ORDER = ["BLOCKED", "FOLLOWING", "INPROGRESS", "INBOX", "LATER", "SOME_DAY", "DONE", "WONT"];
+const DEFAULT_SORT_BY_STATE = true;
 const CLOSED = ["DONE", "WONT"];
 // Session status as a short word; the extension colours the ones that need you.
 const STATUS_WORD = {
@@ -117,7 +118,7 @@ function render(snap, {
   now = Date.now(), open = new Map(), subOpen = new Map(), defaultFold = 0,
   showDone = false, showOthers = false, showArchived = false, filter = null,
   showRecurring = false, openRecurring = new Map(),
-  attnOpen = new Map(), showAllAttention = false, pending = 0, sortByState = false,
+  attnOpen = new Map(), showAllAttention = false, pending = 0, sortByState = DEFAULT_SORT_BY_STATE,
 } = {}) {
   const lines = [];
   const refs = [];
@@ -415,8 +416,8 @@ Press \`Ctrl+C\`, then a key. If you pause, a menu shows what each key does.
 | P | Promote inbox item to a mission |
 | X | Delete mission (moved to .trash/, restorable) or inbox item |
 | t | Set state (fast keys: i p f b l s d w); on a subtask, its keyword (o p f b d w; o = open) |
-| S (or Ctrl+C s) | Sort the list by attention (BLOCKED, FOLLOWING, INPROGRESS, INBOX, LATER, SOME_DAY) / back to your own order |
-| Shift+← / Shift+→ | Previous / next state (the row stays where it is); on a subtask: open → INPROGRESS → FOLLOWING → BLOCKED → DONE (BLOCKED, FOLLOWING, WONT ask why) |
+| S (or Ctrl+C s) | Toggle between state order (default) and your own order |
+| Shift+← / Shift+→ | Previous / next state. In state order, the row moves to its new state. On a subtask: open → INPROGRESS → FOLLOWING → BLOCKED → DONE (BLOCKED, FOLLOWING, WONT ask why) |
 | Alt+→ / Alt+← | Subtask (with its children) under the one above / up one level |
 | Alt+Enter | New subtask after the one under the cursor, same level |
 | Shift+↑ / Shift+↓ (or Alt+↑ / Alt+↓) | Move what is under the cursor: a mission or inbox item in the list (sorted by state: among its own state), a session in its mission or subtask, an open subtask among its open siblings, with its children |
@@ -442,4 +443,4 @@ Session status: approve · answer (need you, coloured) · ● unread · running 
 Agents link a session to a subtask with \`aw link <mission> --subtask "<text>"\`.
 `;
 
-module.exports = { render, showTitle, sameRef, parentIndex, nextHeading, isHeading, subKey, MORE_DONE, SUBTASKS, HELP, SECTION_ORDER, STATUS_LABEL, STATUS_WORD, ATTN, filterLabel };
+module.exports = { render, showTitle, sameRef, parentIndex, nextHeading, isHeading, subKey, MORE_DONE, SUBTASKS, HELP, SECTION_ORDER, DEFAULT_SORT_BY_STATE, STATUS_LABEL, STATUS_WORD, ATTN, filterLabel };
