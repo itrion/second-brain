@@ -29,6 +29,12 @@ Its job is to help Johan:
 
 Commit changes to Second Brain and push them directly to `origin/main`.
 
+### Prototype Agentic Work changes in the conversation first
+
+For open design decisions in Agentic Work, including the Agentic Outline, start with the smallest prototype that shows the proposed behavior in the conversation. Use a text sketch or a clickable mockup with sample data. Iterate with Johan there until the behavior is agreed.
+
+Promote the agreed design into the extension or service, then run the relevant automated checks and verify UI changes in the isolated VS Code development instance as needed. Save extension packaging, installation, and deployment for validation or release.
+
 ## Publishing Rule
 
 - `work/` is the control layer.
